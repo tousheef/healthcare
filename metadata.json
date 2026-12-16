@@ -1,0 +1,6 @@
+{
+  "name": "Healthcare Solution",
+  "description": "Healthcare Insurance & TPA Claims Workflow Management Portal for managing patient claim entry, pre-authorization, TPA query resolution, discharge billing, document dispatch, and settlement.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

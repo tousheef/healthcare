@@ -1,0 +1,229 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Coordinator or admin workspace profile without sensitive PII.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_-]+$" },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "role": { "type": "string", "enum": ["coordinator", "admin"] },
+        "accessStatus": { "type": "string", "enum": ["PENDING", "APPROVED", "REJECTED"] },
+        "assignedHospital": { "type": "string", "maxLength": 160 },
+        "assignmentId": { "type": "string", "maxLength": 128 },
+        "permissions": { "type": "object", "description": "Admin-controlled claim view, update, and delete permissions" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "displayName", "role", "createdAt", "updatedAt"]
+    },
+    "UserPrivateInfo": {
+      "title": "UserPrivateInfo",
+      "description": "Isolated PII document for user contact info.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_-]+$" },
+        "email": { "type": "string", "minLength": 3, "maxLength": 200 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "updatedAt"]
+    },
+    "Claim": {
+      "title": "Claim",
+      "description": "End-to-end 8-stage healthcare insurance and TPA claim workflow record.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_-]+$" },
+        "claimNumber": { "type": "string", "minLength": 3, "maxLength": 64, "pattern": "^[a-zA-Z0-9_-]+$" },
+        "currentStage": { "type": "integer" },
+        "status": {
+          "type": "string",
+          "enum": [
+            "PATIENT_ENTRY",
+            "PRE_AUTH_PENDING",
+            "PRE_AUTH_QUERY",
+            "PRE_AUTH_APPROVED",
+            "DISCHARGE_BILLING",
+            "FINAL_APPROVAL_PENDING",
+            "FINAL_APPROVAL_QUERY",
+            "FINAL_APPROVAL_APPROVED",
+            "DOCS_DISPATCHED_PORTAL",
+            "DOCS_DISPATCHED_COURIER",
+            "SETTLEMENT_PENDING",
+            "CLOSED"
+          ]
+        },
+        "patientId": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "patientName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "hospital": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "insuranceCompany": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "tpaName": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "diagnosis": { "type": "string", "minLength": 1, "maxLength": 400 },
+        "admissionDate": { "type": "string", "minLength": 10, "maxLength": 10, "pattern": "^[0-9-]+$" },
+        "preAuth": { "type": "object", "description": "Stage 2 and Stage 3 pre-authorization details including policy holder, policy number, and employee/member ID" },
+        "billing": { "type": "object", "description": "Stage 4 discharge and billing breakdown" },
+        "finalApproval": { "type": "object", "description": "Stage 5 final approval, total bill, deduction bifurcation (discount, co-pay, deductibles, other deductions), and query status" },
+        "dispatch": { "type": "object", "description": "Stage 6 portal and courier dispatch details" },
+        "settlement": { "type": "object", "description": "Stage 7 and Stage 8 settlement and closure details" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId",
+        "claimNumber",
+        "currentStage",
+        "status",
+        "patientId",
+        "patientName",
+        "hospital",
+        "insuranceCompany",
+        "tpaName",
+        "diagnosis",
+        "admissionDate",
+        "preAuth",
+        "billing",
+        "finalApproval",
+        "dispatch",
+        "settlement",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ClaimEvent": {
+      "title": "ClaimEvent",
+      "description": "Immutable workflow audit log entry.",
+      "type": "object",
+      "properties": {
+        "claimId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_-]+$" },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_-]+$" },
+        "stage": { "type": "integer" },
+        "eventType": {
+          "type": "string",
+          "enum": [
+            "CLAIM_CREATED",
+            "PRE_AUTH_SUBMITTED",
+            "PRE_AUTH_QUERY_RAISED",
+            "PRE_AUTH_RESUBMITTED",
+            "PRE_AUTH_APPROVED",
+            "DISCHARGE_BILLED",
+            "FINAL_QUERY_RAISED",
+            "FINAL_RESUBMITTED",
+            "FINAL_APPROVED",
+            "DOCS_SENT_PORTAL",
+            "PORTAL_RESUBMITTED",
+            "DOCS_SENT_COURIER",
+            "SETTLEMENT_RECORDED",
+            "CLAIM_CLOSED",
+            "NOTE_ADDED"
+          ]
+        },
+        "summary": { "type": "string", "minLength": 1, "maxLength": 500 },
+        "referenceNo": { "type": "string", "maxLength": 120 },
+        "amount": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["claimId", "ownerId", "stage", "eventType", "summary", "referenceNo", "amount", "createdAt"]
+    },
+    "MasterItem": {
+      "title": "MasterItem",
+      "description": "Admin-managed master directory entry for Insurance Companies, TPAs, Hospitals, and Primary Diagnoses.",
+      "type": "object",
+      "properties": {
+        "category": {
+          "type": "string",
+          "enum": ["INSURANCE", "TPA", "HOSPITAL", "DIAGNOSIS"]
+        },
+        "name": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "code": { "type": "string", "maxLength": 64 },
+        "contactPerson": { "type": "string", "maxLength": 120 },
+        "address": { "type": "string", "maxLength": 300 },
+        "phone": { "type": "string", "maxLength": 40 },
+        "email": { "type": "string", "maxLength": 120 },
+        "mappedInsurers": { "type": "array", "description": "Insurance companies mapped to this hospital" },
+        "mappedTpas": { "type": "array", "description": "TPAs mapped to this hospital" },
+        "createdBy": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["category", "name", "code", "contactPerson", "address", "phone", "email", "createdBy", "createdAt", "updatedAt"]
+    },
+    "UserAssignment": {
+      "title": "UserAssignment",
+      "description": "Admin-managed user hospital assignment record keyed by staff email.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "email": { "type": "string", "minLength": 3, "maxLength": 200 },
+        "phone": { "type": "string", "maxLength": 40 },
+        "assignedHospital": { "type": "string", "maxLength": 160 },
+        "role": { "type": "string", "enum": ["coordinator", "admin"] },
+        "permissions": { "type": "object", "description": "Pre-assigned claim view, update, and delete permissions" },
+        "createdBy": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "email", "phone", "assignedHospital", "role", "createdBy", "createdAt", "updatedAt"]
+    },
+    "ClaimDocument": {
+      "title": "ClaimDocument",
+      "description": "Uploaded supporting document metadata linked to a claim and workflow stage.",
+      "type": "object",
+      "properties": {
+        "claimId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_-]+$" },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_-]+$" },
+        "stage": { "type": "integer" },
+        "docCategory": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "fileName": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "mimeType": { "type": "string", "maxLength": 120 },
+        "fileSize": { "type": "integer" },
+        "notes": { "type": "string", "maxLength": 300 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["claimId", "ownerId", "stage", "docCategory", "fileName", "mimeType", "fileSize", "notes", "createdAt"]
+    },
+    "AdminGrant": {
+      "title": "AdminGrant",
+      "description": "Root-admin-managed admin privilege marker keyed by user UID.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_-]+$" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Public-safe coordinator profile keyed by Firebase Auth UID."
+    },
+    "/users/{userId}/private/info": {
+      "schema": { "$ref": "#/entities/UserPrivateInfo" },
+      "description": "Isolated PII document storing user email address."
+    },
+    "/masters/{masterId}": {
+      "schema": { "$ref": "#/entities/MasterItem" },
+      "description": "Admin-managed master directory for Insurance Companies, TPAs, Hospitals (with insurer/TPA mapping), and Primary Diagnoses."
+    },
+    "/userAssignments/{assignmentId}": {
+      "schema": { "$ref": "#/entities/UserAssignment" },
+      "description": "Admin-managed user hospital assignment directory by email."
+    },
+    "/claims/{claimId}": {
+      "schema": { "$ref": "#/entities/Claim" },
+      "description": "Healthcare TPA insurance claim records owned by the coordinator."
+    },
+    "/claims/{claimId}/events/{eventId}": {
+      "schema": { "$ref": "#/entities/ClaimEvent" },
+      "description": "Immutable timeline events and TPA query/resubmission history for a claim."
+    },
+    "/claims/{claimId}/documents/{docId}": {
+      "schema": { "$ref": "#/entities/ClaimDocument" },
+      "description": "Uploaded claim document metadata entries organized by workflow stage."
+    },
+    "/admins/{userId}": {
+      "schema": { "$ref": "#/entities/AdminGrant" },
+      "description": "Root-admin-managed admin access grants."
+    }
+  }
+}
