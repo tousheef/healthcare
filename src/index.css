@@ -203,11 +203,11 @@
   border-color: var(--hs-border-subtle);
 }
 
-[data-theme]:not([data-theme="clinical-teal"]) .bg-teal-700 {
+[data-theme]:not([data-theme="clinical-teal"]) .bg-teal-700:not(:disabled) {
   background-color: var(--hs-accent);
 }
 
-[data-theme]:not([data-theme="clinical-teal"]) .hover\:bg-teal-800:hover {
+[data-theme]:not([data-theme="clinical-teal"]) .hover\:bg-teal-800:hover:not(:disabled) {
   background-color: var(--hs-accent-hover);
 }
 

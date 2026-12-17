@@ -3,6 +3,7 @@ import { signOut } from 'firebase/auth';
 import { doc, getDoc } from 'firebase/firestore';
 import { Clock, LogOut, RefreshCw, ShieldAlert } from 'lucide-react';
 import { auth, db } from '../firebase';
+import { formatAuthIdentifierForDisplay } from '../lib/authIdentifier';
 import { requestUserAccessAgain } from '../lib/claimsService';
 import type { UserAccessStatus } from '../types/claim';
 import { BrandLogo } from './BrandLogo';
@@ -87,7 +88,7 @@ export function AccessPendingScreen({
           <p className="text-sm text-slate-600 leading-relaxed">
             {isRejected
               ? 'The Healthcare Solutions administrator has declined access for this account. If you need portal access, you can submit a new request or contact your administrator.'
-              : 'Your Google sign-in request has been forwarded to the Healthcare Solutions administrator. As soon as the admin approves your request and assigns your hospital, this workspace will open automatically.'}
+              : 'Your sign-in request has been forwarded to the Healthcare Solutions administrator. As soon as the admin approves your request and assigns your hospital, this workspace will open automatically.'}
           </p>
         </div>
 
@@ -97,8 +98,10 @@ export function AccessPendingScreen({
             <span className="font-semibold text-slate-900 truncate">{displayName}</span>
           </div>
           <div className="flex items-center justify-between gap-4">
-            <span className="text-slate-500">Signed-In Email</span>
-            <span className="font-mono text-slate-800 truncate">{email}</span>
+            <span className="text-slate-500">Login ID / Email</span>
+            <span className="font-mono text-slate-800 truncate">
+              {formatAuthIdentifierForDisplay(email)}
+            </span>
           </div>
           <div className="flex items-center justify-between gap-4">
             <span className="text-slate-500">Request Status</span>

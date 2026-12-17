@@ -63,6 +63,8 @@ interface ClaimWorkspaceProps {
   masters: MasterItem[];
   currentUserId: string;
   isAdmin: boolean;
+  canUpdateClaims?: boolean;
+  canDeleteClaims?: boolean;
   assignedHospital?: string;
   onBack: () => void;
 }
@@ -73,6 +75,8 @@ export function ClaimWorkspace({
   masters,
   currentUserId,
   isAdmin,
+  canUpdateClaims = true,
+  canDeleteClaims = false,
   assignedHospital,
   onBack,
 }: ClaimWorkspaceProps) {
@@ -151,6 +155,9 @@ export function ClaimWorkspace({
   }
 
   // Stage 2 state
+  const [policyHolderName, setPolicyHolderName] = useState(claim.policyHolderName || '');
+  const [policyNumber, setPolicyNumber] = useState(claim.policyNumber || '');
+  const [memberId, setMemberId] = useState(claim.memberId || '');
   const [estimatedClaimAmount, setEstimatedClaimAmount] = useState(
     String(claim.estimatedClaimAmount || ''),
   );
@@ -196,6 +203,12 @@ export function ClaimWorkspace({
   const [billingNotes, setBillingNotes] = useState(claim.billingNotes);
 
   // Stage 5 state
+  const initialFinalBill = claim.finalTotalBillAmount > 0 ? claim.finalTotalBillAmount : claim.finalBillAmount;
+  const initialTotalDeductions =
+    (claim.finalDiscount || 0) +
+    (claim.finalCoPay || 0) +
+    (claim.finalDeductibles || 0) +
+    (claim.finalOtherDeductions || 0);
   const [stage5Branch, setStage5Branch] = useState<'QUERY' | 'APPROVED'>(
     claim.finalQueryStatus === 'APPROVED' || claim.finalApprovedAmount > 0
       ? 'APPROVED'
@@ -205,8 +218,19 @@ export function ClaimWorkspace({
   );
   const [finalQueryNotes, setFinalQueryNotes] = useState(claim.finalQueryNotes);
   const [finalQueryRef, setFinalQueryRef] = useState('');
+  const [finalTotalBillAmount, setFinalTotalBillAmount] = useState(String(initialFinalBill || ''));
+  const [finalDiscount, setFinalDiscount] = useState(String(claim.finalDiscount || ''));
+  const [finalCoPay, setFinalCoPay] = useState(String(claim.finalCoPay || ''));
+  const [finalDeductibles, setFinalDeductibles] = useState(String(claim.finalDeductibles || ''));
+  const [finalOtherDeductions, setFinalOtherDeductions] = useState(
+    String(claim.finalOtherDeductions || ''),
+  );
+  const [finalDeductionNotes, setFinalDeductionNotes] = useState(claim.finalDeductionNotes || '');
   const [finalApprovedAmount, setFinalApprovedAmount] = useState(
-    String(claim.finalApprovedAmount || claim.finalBillAmount || ''),
+    String(
+      claim.finalApprovedAmount ||
+        (initialFinalBill > 0 ? Math.max(0, initialFinalBill - initialTotalDeductions) : ''),
+    ),
   );
   const [finalApprovalDate, setFinalApprovalDate] = useState(
     claim.finalApprovalDate || todayISO(),
@@ -256,6 +280,9 @@ export function ClaimWorkspace({
     setTpaName(claim.tpaName);
     setDiagnosis(claim.diagnosis);
     setAdmissionDate(claim.admissionDate);
+    setPolicyHolderName(claim.policyHolderName || '');
+    setPolicyNumber(claim.policyNumber || '');
+    setMemberId(claim.memberId || '');
     setEstimatedClaimAmount(String(claim.estimatedClaimAmount || ''));
     setTreatmentProcedure(claim.treatmentProcedure);
     setPreAuthRequiredDocs(claim.preAuthRequiredDocs || []);
@@ -277,7 +304,24 @@ export function ClaimWorkspace({
     setMedicalRecordsReady(claim.medicalRecordsReady);
     setBillingNotes(claim.billingNotes);
     setFinalQueryNotes(claim.finalQueryNotes);
-    setFinalApprovedAmount(String(claim.finalApprovedAmount || claim.finalBillAmount || ''));
+    const syncedBill = claim.finalTotalBillAmount > 0 ? claim.finalTotalBillAmount : claim.finalBillAmount;
+    const syncedDeductions =
+      (claim.finalDiscount || 0) +
+      (claim.finalCoPay || 0) +
+      (claim.finalDeductibles || 0) +
+      (claim.finalOtherDeductions || 0);
+    setFinalTotalBillAmount(String(syncedBill || ''));
+    setFinalDiscount(String(claim.finalDiscount || ''));
+    setFinalCoPay(String(claim.finalCoPay || ''));
+    setFinalDeductibles(String(claim.finalDeductibles || ''));
+    setFinalOtherDeductions(String(claim.finalOtherDeductions || ''));
+    setFinalDeductionNotes(claim.finalDeductionNotes || '');
+    setFinalApprovedAmount(
+      String(
+        claim.finalApprovedAmount ||
+          (syncedBill > 0 ? Math.max(0, syncedBill - syncedDeductions) : ''),
+      ),
+    );
     setFinalApprovalDate(claim.finalApprovalDate || todayISO());
     setFinalApprovalRef(claim.finalApprovalRef);
     setDispatchTab(claim.dispatchMode === 'COURIER' ? 'COURIER' : 'PORTAL');
@@ -351,7 +395,9 @@ export function ClaimWorkspace({
     return unsub;
   }, [claim.id, currentUserId]);
 
-  const isLocked = claim.status === 'CLOSED' && !isAdmin;
+  const canUpdate = isAdmin || canUpdateClaims;
+  const canDelete = isAdmin || canDeleteClaims;
+  const isLocked = (claim.status === 'CLOSED' && !isAdmin) || !canUpdate;
   const referenceCap = claim.finalBillAmount > 0
     ? Math.min(claim.finalApprovedAmount || claim.finalBillAmount, claim.finalBillAmount)
     : claim.finalApprovedAmount || claim.preAuthApprovedAmount || claim.estimatedClaimAmount || 0;
@@ -656,7 +702,7 @@ export function ClaimWorkspace({
               </div>
             )}
 
-            {!confirmDelete ? (
+            {canDelete && (!confirmDelete ? (
               <button
                 type="button"
                 onClick={() => setConfirmDelete(true)}
@@ -684,7 +730,7 @@ export function ClaimWorkspace({
                   Cancel
                 </button>
               </div>
-            )}
+            ))}
           </div>
         </div>
 
@@ -733,7 +779,7 @@ export function ClaimWorkspace({
         </div>
       </div>
 
-      {claim.status === 'CLOSED' && (
+      {claim.status === 'CLOSED' ? (
         <div className="bg-emerald-50 border border-emerald-200 rounded-xl px-5 py-3.5 flex items-center justify-between gap-4">
           <div className="flex items-center gap-2.5 text-sm text-emerald-900">
             <Lock className="w-4 h-4 text-emerald-700 shrink-0" />
@@ -755,7 +801,14 @@ export function ClaimWorkspace({
             </span>
           )}
         </div>
-      )}
+      ) : !isAdmin && !canUpdate ? (
+        <div className="bg-slate-50 border border-slate-200 rounded-xl px-5 py-3.5 flex items-center gap-2.5 text-sm text-slate-700">
+          <Lock className="w-4 h-4 text-slate-500 shrink-0" />
+          <span>
+            <strong>View-Only Access</strong> — Admin has disabled claim updates for your account.
+          </span>
+        </div>
+      ) : null}
 
       {feedback && (
         <div
@@ -997,8 +1050,53 @@ export function ClaimWorkspace({
                   Pre-Auth Entry
                 </h2>
                 <p className="text-xs text-slate-500 mt-0.5">
-                  Estimated claim amount · Treatment / Procedure · Required documents
+                  Policy Holder · Policy No. · Employee / Member ID · Estimated claim amount · Treatment / Procedure · Required documents
                 </p>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                <div>
+                  <label className="block text-xs font-medium text-slate-700 mb-1">
+                    Policy Holder Name
+                  </label>
+                  <input
+                    type="text"
+                    placeholder="e.g. Rajesh Sharma"
+                    value={policyHolderName}
+                    disabled={isLocked}
+                    onChange={(e) => setPolicyHolderName(e.target.value)}
+                    maxLength={FIELD_LIMITS.policyHolderName}
+                    className="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg disabled:bg-slate-50"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-slate-700 mb-1">
+                    Policy Number
+                  </label>
+                  <input
+                    type="text"
+                    placeholder="e.g. POL-2026-99214"
+                    value={policyNumber}
+                    disabled={isLocked}
+                    onChange={(e) => setPolicyNumber(e.target.value)}
+                    maxLength={FIELD_LIMITS.policyNumber}
+                    className="w-full px-3 py-2 text-sm font-mono border border-slate-200 rounded-lg disabled:bg-slate-50"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-slate-700 mb-1">
+                    Employee ID / Member ID
+                  </label>
+                  <input
+                    type="text"
+                    placeholder="e.g. EMP-1042 / MEM-8831"
+                    value={memberId}
+                    disabled={isLocked}
+                    onChange={(e) => setMemberId(e.target.value)}
+                    maxLength={FIELD_LIMITS.memberId}
+                    className="w-full px-3 py-2 text-sm font-mono border border-slate-200 rounded-lg disabled:bg-slate-50"
+                  />
+                </div>
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -1113,6 +1211,9 @@ export function ClaimWorkspace({
                       runAction(
                         () =>
                           savePreAuthEntry(claim.id, currentUserId, {
+                            policyHolderName,
+                            policyNumber,
+                            memberId,
                             estimatedClaimAmount: Number(estimatedClaimAmount) || 0,
                             treatmentProcedure,
                             preAuthRequiredDocs,
@@ -1133,6 +1234,9 @@ export function ClaimWorkspace({
                       runAction(
                         () =>
                           savePreAuthEntry(claim.id, currentUserId, {
+                            policyHolderName,
+                            policyNumber,
+                            memberId,
                             estimatedClaimAmount: Number(estimatedClaimAmount) || 0,
                             treatmentProcedure,
                             preAuthRequiredDocs,
@@ -1734,110 +1838,373 @@ export function ClaimWorkspace({
                   )}
                 </div>
               ) : (
-                <div className="space-y-4">
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                    <div>
-                      <label className="block text-xs font-medium text-slate-700 mb-1">
-                        Final Approved Amount (₹) *
-                      </label>
-                      <input
-                        type="number"
-                        min={0}
-                        max={100000000}
-                        value={finalApprovedAmount}
-                        disabled={isLocked}
-                        onChange={(e) => setFinalApprovedAmount(e.target.value)}
-                        className="w-full px-3 py-2 text-sm font-mono tabular-nums border border-slate-200 rounded-lg disabled:bg-slate-50"
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-xs font-medium text-slate-700 mb-1">
-                        Final Approval Date
-                      </label>
-                      <input
-                        type="date"
-                        value={finalApprovalDate}
-                        disabled={isLocked}
-                        onChange={(e) => setFinalApprovalDate(e.target.value)}
-                        className="w-full px-3 py-2 text-sm font-mono border border-slate-200 rounded-lg disabled:bg-slate-50"
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-xs font-medium text-slate-700 mb-1">
-                        Final Approval Ref No.
-                      </label>
-                      <input
-                        type="text"
-                        placeholder="e.g. PHS-FA-33104"
-                        value={finalApprovalRef}
-                        disabled={isLocked}
-                        onChange={(e) => setFinalApprovalRef(e.target.value)}
-                        maxLength={FIELD_LIMITS.refNo}
-                        className="w-full px-3 py-2 text-sm font-mono border border-slate-200 rounded-lg disabled:bg-slate-50"
-                      />
-                    </div>
-                  </div>
+                (() => {
+                  const totalBillNum = Math.max(0, Number(finalTotalBillAmount) || 0);
+                  const discountNum = Math.max(0, Number(finalDiscount) || 0);
+                  const coPayNum = Math.max(0, Number(finalCoPay) || 0);
+                  const deductiblesNum = Math.max(0, Number(finalDeductibles) || 0);
+                  const otherDedNum = Math.max(0, Number(finalOtherDeductions) || 0);
+                  const totalDeductionsNum = discountNum + coPayNum + deductiblesNum + otherDedNum;
+                  const netCalculatedNum = Math.max(
+                    0,
+                    Math.round((totalBillNum - totalDeductionsNum) * 100) / 100,
+                  );
+                  const approvedNum = Math.max(0, Number(finalApprovedAmount) || 0);
+                  const hasVariance =
+                    totalBillNum > 0 && Math.abs(netCalculatedNum - approvedNum) > 0.5;
 
-                  {!isLocked && (
-                    <div className="flex flex-wrap items-center justify-between gap-3 pt-4 border-t border-slate-200">
-                      <div>
-                        {(claim.finalApprovedAmount > 0 ||
-                          claim.status === 'FINAL_APPROVAL_APPROVED' ||
-                          claim.currentStage >= 6) && (
-                          <button
-                            type="button"
-                            onClick={() => openPrint('LETTER')}
-                            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-teal-800 bg-teal-50 hover:bg-teal-100 border border-teal-200 rounded-lg transition-colors cursor-pointer whitespace-nowrap"
-                          >
-                            <Printer className="w-3.5 h-3.5" />
-                            Print A4 Final Approval PDF
-                          </button>
+                  const syncNetFromBifurcation = (next: {
+                    bill?: string;
+                    disc?: string;
+                    copay?: string;
+                    ded?: string;
+                    other?: string;
+                  }) => {
+                    const b = Math.max(0, Number(next.bill ?? finalTotalBillAmount) || 0);
+                    const d = Math.max(0, Number(next.disc ?? finalDiscount) || 0);
+                    const c = Math.max(0, Number(next.copay ?? finalCoPay) || 0);
+                    const dd = Math.max(0, Number(next.ded ?? finalDeductibles) || 0);
+                    const o = Math.max(0, Number(next.other ?? finalOtherDeductions) || 0);
+                    if (b > 0) {
+                      setFinalApprovedAmount(
+                        String(Math.max(0, Math.round((b - (d + c + dd + o)) * 100) / 100)),
+                      );
+                    }
+                  };
+
+                  return (
+                    <div className="space-y-4">
+                      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+                        <div>
+                          <div className="flex items-center justify-between gap-2 mb-1">
+                            <label className="block text-xs font-medium text-slate-700">
+                              Total Bill Amount (₹)
+                            </label>
+                            {!isLocked &&
+                              claim.finalBillAmount > 0 &&
+                              totalBillNum !== claim.finalBillAmount && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    const nextBill = String(claim.finalBillAmount);
+                                    setFinalTotalBillAmount(nextBill);
+                                    syncNetFromBifurcation({ bill: nextBill });
+                                  }}
+                                  className="text-[10px] font-medium text-teal-700 hover:underline cursor-pointer whitespace-nowrap"
+                                >
+                                  Use Discharge Bill
+                                </button>
+                              )}
+                          </div>
+                          <input
+                            type="number"
+                            min={0}
+                            max={100000000}
+                            value={finalTotalBillAmount}
+                            disabled={isLocked}
+                            onChange={(e) => {
+                              setFinalTotalBillAmount(e.target.value);
+                              syncNetFromBifurcation({ bill: e.target.value });
+                            }}
+                            className="w-full px-3 py-2 text-sm font-mono tabular-nums border border-slate-200 rounded-lg disabled:bg-slate-50"
+                          />
+                          {claim.finalBillAmount > 0 && (
+                            <p className="text-[11px] text-slate-500 mt-1">
+                              Discharge submitted: {formatINR(claim.finalBillAmount)}
+                            </p>
+                          )}
+                        </div>
+
+                        <div>
+                          <label className="block text-xs font-medium text-slate-700 mb-1">
+                            Final Approved Amount (₹) *
+                          </label>
+                          <input
+                            type="number"
+                            min={0}
+                            max={100000000}
+                            value={finalApprovedAmount}
+                            disabled={isLocked}
+                            onChange={(e) => setFinalApprovedAmount(e.target.value)}
+                            className="w-full px-3 py-2 text-sm font-mono tabular-nums font-semibold text-emerald-800 border border-slate-200 rounded-lg disabled:bg-slate-50"
+                          />
+                        </div>
+
+                        <div>
+                          <label className="block text-xs font-medium text-slate-700 mb-1">
+                            Final Approval Date
+                          </label>
+                          <input
+                            type="date"
+                            value={finalApprovalDate}
+                            disabled={isLocked}
+                            onChange={(e) => setFinalApprovalDate(e.target.value)}
+                            className="w-full px-3 py-2 text-sm font-mono border border-slate-200 rounded-lg disabled:bg-slate-50"
+                          />
+                        </div>
+
+                        <div>
+                          <label className="block text-xs font-medium text-slate-700 mb-1">
+                            Final Approval Ref No.
+                          </label>
+                          <input
+                            type="text"
+                            placeholder="e.g. PHS-FA-33104"
+                            value={finalApprovalRef}
+                            disabled={isLocked}
+                            onChange={(e) => setFinalApprovalRef(e.target.value)}
+                            maxLength={FIELD_LIMITS.refNo}
+                            className="w-full px-3 py-2 text-sm font-mono border border-slate-200 rounded-lg disabled:bg-slate-50"
+                          />
+                        </div>
+                      </div>
+
+                      {/* TPA / Insurance Deduction Bifurcation */}
+                      <div className="bg-slate-50/70 border border-slate-200 rounded-lg p-4 space-y-4">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div>
+                            <h3 className="text-xs font-semibold text-slate-900">
+                              TPA / Insurance Deduction Bifurcation
+                            </h3>
+                            <p className="text-[11px] text-slate-500">
+                              Itemized deductions applied against the submitted Discharge Final Bill
+                            </p>
+                          </div>
+                          <div className="text-xs font-mono tabular-nums text-slate-700">
+                            Total Deductions:{' '}
+                            <strong className="text-red-700">
+                              {formatINR(totalDeductionsNum)}
+                            </strong>
+                          </div>
+                        </div>
+
+                        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                          <div>
+                            <label className="block text-xs font-medium text-slate-700 mb-1">
+                              Discount (₹)
+                            </label>
+                            <input
+                              type="number"
+                              min={0}
+                              max={100000000}
+                              placeholder="0"
+                              value={finalDiscount}
+                              disabled={isLocked}
+                              onChange={(e) => {
+                                setFinalDiscount(e.target.value);
+                                syncNetFromBifurcation({ disc: e.target.value });
+                              }}
+                              className="w-full px-3 py-2 text-sm font-mono tabular-nums bg-white border border-slate-200 rounded-lg disabled:bg-slate-100"
+                            />
+                          </div>
+                          <div>
+                            <label className="block text-xs font-medium text-slate-700 mb-1">
+                              Co-Pay (₹)
+                            </label>
+                            <input
+                              type="number"
+                              min={0}
+                              max={100000000}
+                              placeholder="0"
+                              value={finalCoPay}
+                              disabled={isLocked}
+                              onChange={(e) => {
+                                setFinalCoPay(e.target.value);
+                                syncNetFromBifurcation({ copay: e.target.value });
+                              }}
+                              className="w-full px-3 py-2 text-sm font-mono tabular-nums bg-white border border-slate-200 rounded-lg disabled:bg-slate-100"
+                            />
+                          </div>
+                          <div>
+                            <label className="block text-xs font-medium text-slate-700 mb-1">
+                              Deductibles (₹)
+                            </label>
+                            <input
+                              type="number"
+                              min={0}
+                              max={100000000}
+                              placeholder="0"
+                              value={finalDeductibles}
+                              disabled={isLocked}
+                              onChange={(e) => {
+                                setFinalDeductibles(e.target.value);
+                                syncNetFromBifurcation({ ded: e.target.value });
+                              }}
+                              className="w-full px-3 py-2 text-sm font-mono tabular-nums bg-white border border-slate-200 rounded-lg disabled:bg-slate-100"
+                            />
+                          </div>
+                          <div>
+                            <label className="block text-xs font-medium text-slate-700 mb-1">
+                              Other Deductions (₹)
+                            </label>
+                            <input
+                              type="number"
+                              min={0}
+                              max={100000000}
+                              placeholder="0"
+                              value={finalOtherDeductions}
+                              disabled={isLocked}
+                              onChange={(e) => {
+                                setFinalOtherDeductions(e.target.value);
+                                syncNetFromBifurcation({ other: e.target.value });
+                              }}
+                              className="w-full px-3 py-2 text-sm font-mono tabular-nums bg-white border border-slate-200 rounded-lg disabled:bg-slate-100"
+                            />
+                          </div>
+                        </div>
+
+                        {/* Live Bifurcation Summary Strip */}
+                        <div className="bg-white border border-slate-200 rounded-lg px-3.5 py-2.5 grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2 text-xs">
+                          <div>
+                            <span className="text-[11px] text-slate-500 block">Total Bill</span>
+                            <span className="font-mono font-semibold tabular-nums text-slate-900">
+                              {formatINR(totalBillNum)}
+                            </span>
+                          </div>
+                          <div>
+                            <span className="text-[11px] text-slate-500 block">Discount</span>
+                            <span className="font-mono font-medium tabular-nums text-slate-700">
+                              -{formatINR(discountNum)}
+                            </span>
+                          </div>
+                          <div>
+                            <span className="text-[11px] text-slate-500 block">Co-Pay</span>
+                            <span className="font-mono font-medium tabular-nums text-slate-700">
+                              -{formatINR(coPayNum)}
+                            </span>
+                          </div>
+                          <div>
+                            <span className="text-[11px] text-slate-500 block">Deductibles</span>
+                            <span className="font-mono font-medium tabular-nums text-slate-700">
+                              -{formatINR(deductiblesNum)}
+                            </span>
+                          </div>
+                          <div>
+                            <span className="text-[11px] text-slate-500 block">Other Ded.</span>
+                            <span className="font-mono font-medium tabular-nums text-slate-700">
+                              -{formatINR(otherDedNum)}
+                            </span>
+                          </div>
+                          <div>
+                            <span className="text-[11px] text-slate-500 block">Net Approved</span>
+                            <span className="font-mono font-semibold tabular-nums text-emerald-700">
+                              {formatINR(netCalculatedNum)}
+                            </span>
+                          </div>
+                        </div>
+
+                        {hasVariance && (
+                          <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-lg border border-amber-200 bg-amber-50 text-[11px] text-amber-800">
+                            <span>
+                              Bill minus deductions ({formatINR(netCalculatedNum)}) differs from
+                              Final Approved Amount ({formatINR(approvedNum)}) by{' '}
+                              <strong className="font-mono">
+                                {formatINR(Math.abs(netCalculatedNum - approvedNum))}
+                              </strong>
+                              .
+                            </span>
+                            {!isLocked && (
+                              <button
+                                type="button"
+                                onClick={() => setFinalApprovedAmount(String(netCalculatedNum))}
+                                className="font-semibold text-amber-900 underline cursor-pointer whitespace-nowrap"
+                              >
+                                Sync to {formatINR(netCalculatedNum)}
+                              </button>
+                            )}
+                          </div>
                         )}
+
+                        <div>
+                          <label className="block text-xs font-medium text-slate-700 mb-1">
+                            Deduction Bifurcation / Disallowance Remarks
+                          </label>
+                          <textarea
+                            rows={2}
+                            placeholder="e.g. Non-medical consumables ₹2,200; Room rent capping ₹1,800; Hospital MOU discount ₹5,000..."
+                            value={finalDeductionNotes}
+                            disabled={isLocked}
+                            onChange={(e) => setFinalDeductionNotes(e.target.value)}
+                            maxLength={FIELD_LIMITS.notes}
+                            className="w-full px-3 py-2 text-sm bg-white border border-slate-200 rounded-lg disabled:bg-slate-100"
+                          />
+                        </div>
                       </div>
-                      <div className="flex flex-wrap justify-end gap-3">
-                        <button
-                          type="button"
-                          disabled={saving || Number(finalApprovedAmount) <= 0}
-                          onClick={() =>
-                            runAction(
-                              () =>
-                                approveFinalClaim(claim.id, currentUserId, {
-                                  approvedAmount: Number(finalApprovedAmount) || 0,
-                                  approvalDate: finalApprovalDate,
-                                  approvalRef: finalApprovalRef,
-                                  advanceToDispatch: false,
-                                }),
-                              'Final Approval amount recorded. You can now print the A4 Cover Letter PDF.',
-                            )
-                          }
-                          className="px-4 py-2 text-sm font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 disabled:opacity-60 rounded-lg transition-colors cursor-pointer whitespace-nowrap"
-                        >
-                          Record Final Approval
-                        </button>
-                        <button
-                          type="button"
-                          disabled={saving || Number(finalApprovedAmount) <= 0}
-                          onClick={() =>
-                            runAction(
-                              () =>
-                                approveFinalClaim(claim.id, currentUserId, {
-                                  approvedAmount: Number(finalApprovedAmount) || 0,
-                                  approvalDate: finalApprovalDate,
-                                  approvalRef: finalApprovalRef,
-                                  advanceToDispatch: true,
-                                }),
-                              'Final Approval recorded & moved to Document Dispatch (Stage 6).',
-                              6,
-                            )
-                          }
-                          className="px-4 py-2 text-sm font-semibold text-white bg-teal-700 hover:bg-teal-800 disabled:opacity-60 rounded-lg transition-colors cursor-pointer whitespace-nowrap"
-                        >
-                          Approve &amp; Dispatch Docs →
-                        </button>
-                      </div>
+
+                      {!isLocked && (
+                        <div className="flex flex-wrap items-center justify-between gap-3 pt-4 border-t border-slate-200">
+                          <div>
+                            {(claim.finalApprovedAmount > 0 ||
+                              claim.status === 'FINAL_APPROVAL_APPROVED' ||
+                              claim.currentStage >= 6) && (
+                              <button
+                                type="button"
+                                onClick={() => openPrint('LETTER')}
+                                className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-teal-800 bg-teal-50 hover:bg-teal-100 border border-teal-200 rounded-lg transition-colors cursor-pointer whitespace-nowrap"
+                              >
+                                <Printer className="w-3.5 h-3.5" />
+                                Print A4 Final Approval PDF
+                              </button>
+                            )}
+                          </div>
+                          <div className="flex flex-wrap justify-end gap-3">
+                            <button
+                              type="button"
+                              disabled={saving || Number(finalApprovedAmount) <= 0}
+                              onClick={() =>
+                                runAction(
+                                  () =>
+                                    approveFinalClaim(claim.id, currentUserId, {
+                                      totalBillAmount: totalBillNum,
+                                      discount: discountNum,
+                                      coPay: coPayNum,
+                                      deductibles: deductiblesNum,
+                                      otherDeductions: otherDedNum,
+                                      deductionNotes: finalDeductionNotes,
+                                      approvedAmount: Number(finalApprovedAmount) || 0,
+                                      approvalDate: finalApprovalDate,
+                                      approvalRef: finalApprovalRef,
+                                      advanceToDispatch: false,
+                                    }),
+                                  'Final Approval & deduction bifurcation recorded. You can now print the A4 Cover Letter PDF.',
+                                )
+                              }
+                              className="px-4 py-2 text-sm font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 disabled:opacity-60 rounded-lg transition-colors cursor-pointer whitespace-nowrap"
+                            >
+                              Record Final Approval
+                            </button>
+                            <button
+                              type="button"
+                              disabled={saving || Number(finalApprovedAmount) <= 0}
+                              onClick={() =>
+                                runAction(
+                                  () =>
+                                    approveFinalClaim(claim.id, currentUserId, {
+                                      totalBillAmount: totalBillNum,
+                                      discount: discountNum,
+                                      coPay: coPayNum,
+                                      deductibles: deductiblesNum,
+                                      otherDeductions: otherDedNum,
+                                      deductionNotes: finalDeductionNotes,
+                                      approvedAmount: Number(finalApprovedAmount) || 0,
+                                      approvalDate: finalApprovalDate,
+                                      approvalRef: finalApprovalRef,
+                                      advanceToDispatch: true,
+                                    }),
+                                  'Final Approval recorded & moved to Document Dispatch (Stage 6).',
+                                  6,
+                                )
+                              }
+                              className="px-4 py-2 text-sm font-semibold text-white bg-teal-700 hover:bg-teal-800 disabled:opacity-60 rounded-lg transition-colors cursor-pointer whitespace-nowrap"
+                            >
+                              Approve &amp; Dispatch Docs →
+                            </button>
+                          </div>
+                        </div>
+                      )}
                     </div>
-                  )}
-                </div>
+                  );
+                })()
               )}
             </div>
           )}
@@ -2562,37 +2929,39 @@ export function ClaimWorkspace({
             </p>
           </div>
 
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              if (!manualNote.trim()) return;
-              void runAction(
-                async () => {
-                  await addClaimNote(claim.id, currentUserId, activeStage, manualNote);
-                  setManualNote('');
-                },
-                'Coordinator note logged.',
-              );
-            }}
-            className="space-y-2"
-          >
-            <textarea
-              rows={2}
-              placeholder="Log a TPA follow-up note or phone call update..."
-              value={manualNote}
-              onChange={(e) => setManualNote(e.target.value)}
-              maxLength={FIELD_LIMITS.summary}
-              className="w-full px-3 py-2 text-xs border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-700/20 focus:border-teal-700"
-            />
-            <button
-              type="submit"
-              disabled={saving || !manualNote.trim()}
-              className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 disabled:opacity-50 rounded-lg transition-colors cursor-pointer"
+          {!isLocked && (
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                if (!manualNote.trim()) return;
+                void runAction(
+                  async () => {
+                    await addClaimNote(claim.id, currentUserId, activeStage, manualNote);
+                    setManualNote('');
+                  },
+                  'Coordinator note logged.',
+                );
+              }}
+              className="space-y-2"
             >
-              <MessageSquarePlus className="w-3.5 h-3.5" />
-              Add Log Entry
-            </button>
-          </form>
+              <textarea
+                rows={2}
+                placeholder="Log a TPA follow-up note or phone call update..."
+                value={manualNote}
+                onChange={(e) => setManualNote(e.target.value)}
+                maxLength={FIELD_LIMITS.summary}
+                className="w-full px-3 py-2 text-xs border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-700/20 focus:border-teal-700"
+              />
+              <button
+                type="submit"
+                disabled={saving || !manualNote.trim()}
+                className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 disabled:opacity-50 rounded-lg transition-colors cursor-pointer"
+              >
+                <MessageSquarePlus className="w-3.5 h-3.5" />
+                Add Log Entry
+              </button>
+            </form>
+          )}
 
           <div className="divide-y divide-slate-100 max-h-[460px] overflow-y-auto pr-1">
             {eventsLoading ? (

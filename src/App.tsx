@@ -25,7 +25,13 @@ import {
   X,
 } from 'lucide-react';
 import { auth, db } from './firebase';
-import { ensureUserProfile, fromFirestoreClaim, seedSampleClaims } from './lib/claimsService';
+import {
+  ensureUserProfile,
+  fromFirestoreClaim,
+  normalizeUserPermissions,
+  seedSampleClaims,
+  syncRootAdminGrants,
+} from './lib/claimsService';
 import { handleFirestoreError, OperationType } from './lib/firestoreError';
 import {
   formatINR,
@@ -91,6 +97,7 @@ function PortalShell() {
   const [profileReady, setProfileReady] = useState(false);
   const [user, setUser] = useState<User | null>(null);
   const [profile, setProfile] = useState<UserProfile | null>(null);
+  const [hasAdminGrant, setHasAdminGrant] = useState(false);
   const [pendingUsersCount, setPendingUsersCount] = useState(0);
   const [focusUsersTrigger, setFocusUsersTrigger] = useState(0);
 
@@ -101,6 +108,7 @@ function PortalShell() {
   const [userAssignments, setUserAssignments] = useState<UserAssignmentRecord[]>([]);
   const [seeding, setSeeding] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
+  const [entrySuccessMessage, setEntrySuccessMessage] = useState<string | null>(null);
 
   const [activeView, setActiveView] = useState<NavView>('dashboard');
   const [selectedClaimId, setSelectedClaimId] = useState<string | null>(null);
@@ -204,15 +212,18 @@ function PortalShell() {
       (snap) => {
         if (!snap.exists()) return;
         const d = snap.data() as Partial<UserProfile>;
-        const isEffectiveAdmin = user.email === 'tousheef@gmail.com' || d.role === 'admin';
+        const isRootAdminEmail = user.email === 'tousheef@gmail.com';
         setProfile((prev) => ({
           uid: d.uid || user.uid,
           displayName: d.displayName || prev?.displayName || user.displayName || 'TPA Coordinator',
-          role: isEffectiveAdmin ? 'admin' : 'coordinator',
-          accessStatus: isEffectiveAdmin ? 'APPROVED' : d.accessStatus || 'PENDING',
+          role: isRootAdminEmail ? 'admin' : d.role === 'admin' ? 'admin' : 'coordinator',
+          accessStatus: isRootAdminEmail ? 'APPROVED' : d.accessStatus || 'PENDING',
           assignedHospital: d.assignedHospital || '',
           assignmentId: d.assignmentId || '',
           email: (user.email || prev?.email || '').toLowerCase(),
+          permissions: isRootAdminEmail
+            ? { canView: true, canUpdate: true, canDelete: true }
+            : normalizeUserPermissions(d.permissions),
         }));
       },
       () => {
@@ -222,10 +233,51 @@ function PortalShell() {
     return unsub;
   }, [authReady, user?.uid, user?.email, user?.displayName]);
 
-  const isAdmin =
-    user?.email === 'tousheef@gmail.com' || profile?.role === 'admin';
+  // Keep current user's /admins/{uid} grant synced live so UI isAdmin matches Firestore rules
+  useEffect(() => {
+    if (!authReady || !user?.uid) {
+      setHasAdminGrant(false);
+      return;
+    }
+    const unsub = onSnapshot(
+      doc(db, 'admins', user.uid),
+      (snap) => {
+        setHasAdminGrant(snap.exists());
+      },
+      () => {
+        setHasAdminGrant(false);
+      },
+    );
+    return unsub;
+  }, [authReady, user?.uid]);
+
+  const isAdmin = user?.email === 'tousheef@gmail.com' || hasAdminGrant || profile?.role === 'admin';
   const isApproved = isAdmin || profile?.accessStatus === 'APPROVED';
-  const assignedHospital = profile?.assignedHospital || '';
+  const rawAssignedHospital = typeof profile?.assignedHospital === 'string' ? profile.assignedHospital : '';
+  const assignedHospital = rawAssignedHospital.trim();
+  const userPerms = isAdmin
+    ? { canView: true, canUpdate: true, canDelete: true }
+    : normalizeUserPermissions(profile?.permissions);
+  const canViewClaims = isAdmin || userPerms.canView;
+  const canUpdateClaims = isAdmin || userPerms.canUpdate;
+  const canDeleteClaims = isAdmin || userPerms.canDelete;
+
+  useEffect(() => {
+    if (!isAdmin && (activeView === 'masters' || activeView === 'blueprint')) {
+      setActiveView('pipeline');
+    }
+  }, [isAdmin, activeView]);
+
+  useEffect(() => {
+    if (!canViewClaims && selectedClaimId) {
+      setSelectedClaimId(null);
+    }
+  }, [canViewClaims, selectedClaimId]);
+
+  useEffect(() => {
+    if (!authReady || user?.email?.toLowerCase() !== 'tousheef@gmail.com') return;
+    void syncRootAdminGrants();
+  }, [authReady, user?.email]);
 
   // Admin live pending approval requests counter
   useEffect(() => {
@@ -250,9 +302,9 @@ function PortalShell() {
     return unsub;
   }, [authReady, user?.uid, profileReady, isAdmin]);
 
-  // Firestore Live Claims Listener (strictly gated on authReady, profileReady & admin approval)
+  // Firestore Live Claims Listener (strictly gated on authReady, profileReady, approval & view permission)
   useEffect(() => {
-    if (!authReady || !user?.uid || !profileReady || !isApproved) {
+    if (!authReady || !user?.uid || !profileReady || !isApproved || !canViewClaims) {
       setClaims([]);
       setClaimsLoading(false);
       return;
@@ -262,8 +314,8 @@ function PortalShell() {
     const path = 'claims';
     const q = isAdmin
       ? query(collection(db, path), limit(200))
-      : assignedHospital
-        ? query(collection(db, path), where('hospital', '==', assignedHospital), limit(200))
+      : rawAssignedHospital
+        ? query(collection(db, path), where('hospital', '==', rawAssignedHospital), limit(200))
         : query(collection(db, path), where('ownerId', '==', user.uid), limit(100));
 
     const unsub = onSnapshot(
@@ -286,7 +338,7 @@ function PortalShell() {
     );
 
     return unsub;
-  }, [authReady, user?.uid, profileReady, isApproved, isAdmin, assignedHospital]);
+  }, [authReady, user?.uid, profileReady, isApproved, isAdmin, rawAssignedHospital, canViewClaims]);
 
   // Firestore Live Masters Listener (gated on admin approval)
   useEffect(() => {
@@ -451,6 +503,9 @@ function PortalShell() {
         c.claimNumber,
         c.patientId,
         c.patientName,
+        c.policyHolderName,
+        c.policyNumber,
+        c.memberId,
         c.hospital,
         c.tpaName,
         c.insuranceCompany,
@@ -490,11 +545,30 @@ function PortalShell() {
 
   const navItems: { id: NavView; label: string; icon: typeof LayoutDashboard; count?: number }[] = [
     { id: 'dashboard', label: 'Dashboard & SLA', icon: BarChart3 },
-    { id: 'pipeline', label: 'Claims Pipeline', icon: LayoutDashboard, count: claims.length },
-    { id: 'queries', label: 'Active Queries', icon: AlertCircle, count: metrics.queryCount },
-    { id: 'settlement', label: 'Dispatch & Settlement', icon: Send, count: metrics.settlementQueueCount },
-    { id: 'masters', label: 'Master Data', icon: Database, count: masters.length },
-    { id: 'blueprint', label: 'Workflow Blueprint', icon: GitBranch },
+    {
+      id: 'pipeline',
+      label: 'Claims Pipeline',
+      icon: LayoutDashboard,
+      ...(canViewClaims ? { count: claims.length } : {}),
+    },
+    {
+      id: 'queries',
+      label: 'Active Queries',
+      icon: AlertCircle,
+      ...(canViewClaims ? { count: metrics.queryCount } : {}),
+    },
+    {
+      id: 'settlement',
+      label: 'Dispatch & Settlement',
+      icon: Send,
+      ...(canViewClaims ? { count: metrics.settlementQueueCount } : {}),
+    },
+    ...(isAdmin
+      ? [
+          { id: 'masters' as const, label: 'Master Data', icon: Database, count: masters.length },
+          { id: 'blueprint' as const, label: 'Workflow Blueprint', icon: GitBranch },
+        ]
+      : []),
   ];
 
   const breadcrumbTitle = selectedClaim
@@ -707,25 +781,32 @@ function PortalShell() {
               </button>
             </div>
           )}
-          {selectedClaim ? (
+          {entrySuccessMessage && (
+            <div className="bg-emerald-50 border border-emerald-200 rounded-xl px-4 py-3 flex items-center justify-between gap-4 text-xs text-emerald-900">
+              <span>{entrySuccessMessage}</span>
+              <button
+                type="button"
+                onClick={() => setEntrySuccessMessage(null)}
+                className="text-emerald-800 hover:text-emerald-950 font-medium cursor-pointer shrink-0"
+              >
+                Dismiss
+              </button>
+            </div>
+          )}
+
+          {selectedClaim && canViewClaims ? (
             <ClaimWorkspace
               claim={selectedClaim}
               stageCounts={stageCounts}
               masters={masters}
               currentUserId={user.uid}
               isAdmin={isAdmin}
+              canUpdateClaims={canUpdateClaims}
+              canDeleteClaims={canDeleteClaims}
               assignedHospital={assignedHospital}
               onBack={() => setSelectedClaimId(null)}
             />
-          ) : activeView === 'dashboard' ? (
-            <DashboardView
-              claims={claims}
-              assignedHospital={assignedHospital}
-              isAdmin={isAdmin}
-              onOpenClaim={(claimId) => setSelectedClaimId(claimId)}
-              onOpenPipeline={() => setActiveView('pipeline')}
-            />
-          ) : activeView === 'masters' ? (
+          ) : isAdmin && activeView === 'masters' ? (
             <MasterDataView
               masters={masters}
               userAssignments={userAssignments}
@@ -735,13 +816,41 @@ function PortalShell() {
               pendingUsersCount={pendingUsersCount}
               focusUsersTrigger={focusUsersTrigger}
             />
-          ) : activeView === 'blueprint' ? (
+          ) : isAdmin && activeView === 'blueprint' ? (
             <WorkflowBlueprintView
               claims={claims}
               onSelectStageFilter={(filter) => {
                 setStageFilter(filter);
                 setActiveView('pipeline');
               }}
+            />
+          ) : !canViewClaims ? (
+            <div className="bg-white border border-slate-200 rounded-xl py-16 px-6 text-center max-w-lg mx-auto space-y-4">
+              <FileSpreadsheet className="w-8 h-8 text-teal-700 mx-auto" />
+              <div className="space-y-1.5">
+                <h3 className="text-base font-semibold text-slate-900">
+                  Claim Entry Mode Enabled
+                </h3>
+                <p className="text-xs text-slate-600 leading-relaxed">
+                  Admin has enabled claim entry for your account without claim list viewing access. You can log new patient claims using the button below.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowNewModal(true)}
+                className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-teal-700 hover:bg-teal-800 rounded-lg transition-colors cursor-pointer whitespace-nowrap"
+              >
+                <Plus className="w-4 h-4" />
+                New Patient Claim
+              </button>
+            </div>
+          ) : activeView === 'dashboard' ? (
+            <DashboardView
+              claims={claims}
+              assignedHospital={assignedHospital}
+              isAdmin={isAdmin}
+              onOpenClaim={(claimId) => setSelectedClaimId(claimId)}
+              onOpenPipeline={() => setActiveView('pipeline')}
             />
           ) : (
             <>
@@ -807,14 +916,14 @@ function PortalShell() {
               {/* Filter Toolbar & High-Density Table Container */}
               <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
                 <div className="p-4 border-b border-slate-200 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
-                  <div className="flex flex-wrap items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-2 shrink-0">
                     <div className="inline-flex items-center p-1 bg-slate-100 rounded-lg">
                       <button
                         type="button"
                         onClick={() => setStageFilter('ALL')}
                         className="px-3 py-1.5 text-xs font-semibold rounded-md bg-white text-slate-900 shadow-xs cursor-pointer whitespace-nowrap"
                       >
-                        All Stages
+                        Claims
                       </button>
                     </div>
                     {stageFilter !== 'ALL' && (
@@ -833,8 +942,8 @@ function PortalShell() {
                     )}
                   </div>
 
-                  <div className="flex flex-wrap items-center gap-2">
-                    <div className="relative flex-1 sm:w-64">
+                  <div className="flex-1 flex flex-wrap items-center justify-end gap-2 min-w-0">
+                    <div className="relative flex-1 min-w-[240px] max-w-2xl">
                       <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
                       <input
                         type="text"
@@ -894,7 +1003,7 @@ function PortalShell() {
                       >
                         Log First Claim
                       </button>
-                      {claims.length === 0 && (
+                      {isAdmin && claims.length === 0 && (
                         <button
                           type="button"
                           disabled={seeding}
@@ -956,7 +1065,11 @@ function PortalShell() {
           onClose={() => setShowNewModal(false)}
           onCreated={(claimId) => {
             setShowNewModal(false);
-            setSelectedClaimId(claimId);
+            if (canViewClaims) {
+              setSelectedClaimId(claimId);
+            } else {
+              setEntrySuccessMessage('New patient claim entry saved successfully.');
+            }
           }}
         />
       )}

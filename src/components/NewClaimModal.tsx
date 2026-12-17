@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { X, Plus } from 'lucide-react';
 import {
   COMMON_INSURERS,
@@ -32,14 +32,23 @@ export function NewClaimModal({
   const [claimNumber, setClaimNumber] = useState(() => generateClaimNumber());
   const [patientId, setPatientId] = useState('');
   const [patientName, setPatientName] = useState('');
-  const [hospital, setHospital] = useState(() => (isHospitalLocked ? assignedHospital || '' : ''));
+  const [hospital, setHospital] = useState(() => (isHospitalLocked ? (assignedHospital || '').trim() : ''));
   const [insuranceCompany, setInsuranceCompany] = useState('');
   const [tpaName, setTpaName] = useState('');
   const [diagnosis, setDiagnosis] = useState('');
   const [admissionDate, setAdmissionDate] = useState(() => todayISO());
 
+  useEffect(() => {
+    if (isHospitalLocked && assignedHospital) {
+      setHospital(assignedHospital.trim());
+    }
+  }, [isHospitalLocked, assignedHospital]);
+
   // Optional Stage 2 Pre-Auth immediate entry
   const [includePreAuth, setIncludePreAuth] = useState(true);
+  const [policyHolderName, setPolicyHolderName] = useState('');
+  const [policyNumber, setPolicyNumber] = useState('');
+  const [memberId, setMemberId] = useState('');
   const [estimatedClaimAmount, setEstimatedClaimAmount] = useState('');
   const [treatmentProcedure, setTreatmentProcedure] = useState('');
   const [selectedDocs, setSelectedDocs] = useState<string[]>([
@@ -124,7 +133,9 @@ export function NewClaimModal({
     e.preventDefault();
     setError(null);
 
-    const effectiveHospital = isHospitalLocked ? assignedHospital || hospital : hospital;
+    const effectiveHospital = isHospitalLocked
+      ? (assignedHospital || hospital).trim()
+      : hospital.trim();
 
     if (!patientId.trim() || !patientName.trim() || !effectiveHospital.trim() || !insuranceCompany.trim() || !tpaName.trim() || !diagnosis.trim()) {
       setError('Please complete all required Patient & Claim Entry fields.');
@@ -147,6 +158,9 @@ export function NewClaimModal({
         tpaName,
         diagnosis,
         admissionDate,
+        policyHolderName: includePreAuth ? policyHolderName : '',
+        policyNumber: includePreAuth ? policyNumber : '',
+        memberId: includePreAuth ? memberId : '',
         estimatedClaimAmount: includePreAuth ? Number(estimatedClaimAmount) || 0 : 0,
         treatmentProcedure: includePreAuth ? treatmentProcedure : '',
         preAuthRequiredDocs: includePreAuth ? selectedDocs : [],
@@ -407,6 +421,48 @@ export function NewClaimModal({
 
             {includePreAuth && (
               <div className="space-y-4">
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                  <div>
+                    <label className="block text-xs font-medium text-slate-700 mb-1">
+                      Policy Holder Name
+                    </label>
+                    <input
+                      type="text"
+                      placeholder="e.g. Rajesh Sharma"
+                      value={policyHolderName}
+                      onChange={(e) => setPolicyHolderName(e.target.value)}
+                      maxLength={FIELD_LIMITS.policyHolderName}
+                      className="w-full px-3 py-2 text-sm bg-white border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-700/20 focus:border-teal-700"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-medium text-slate-700 mb-1">
+                      Policy Number
+                    </label>
+                    <input
+                      type="text"
+                      placeholder="e.g. POL-2026-99214"
+                      value={policyNumber}
+                      onChange={(e) => setPolicyNumber(e.target.value)}
+                      maxLength={FIELD_LIMITS.policyNumber}
+                      className="w-full px-3 py-2 text-sm font-mono bg-white border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-700/20 focus:border-teal-700"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-medium text-slate-700 mb-1">
+                      Employee ID / Member ID
+                    </label>
+                    <input
+                      type="text"
+                      placeholder="e.g. EMP-1042 / MEM-8831"
+                      value={memberId}
+                      onChange={(e) => setMemberId(e.target.value)}
+                      maxLength={FIELD_LIMITS.memberId}
+                      className="w-full px-3 py-2 text-sm font-mono bg-white border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-700/20 focus:border-teal-700"
+                    />
+                  </div>
+                </div>
+
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <div>
                     <label className="block text-xs font-medium text-slate-700 mb-1">

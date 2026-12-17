@@ -11,6 +11,7 @@
         "accessStatus": { "type": "string", "enum": ["PENDING", "APPROVED", "REJECTED"] },
         "assignedHospital": { "type": "string", "maxLength": 160 },
         "assignmentId": { "type": "string", "maxLength": 128 },
+        "permissions": { "type": "object", "description": "Admin-controlled claim view, update, and delete permissions" },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
@@ -59,9 +60,9 @@
         "tpaName": { "type": "string", "minLength": 1, "maxLength": 160 },
         "diagnosis": { "type": "string", "minLength": 1, "maxLength": 400 },
         "admissionDate": { "type": "string", "minLength": 10, "maxLength": 10, "pattern": "^[0-9-]+$" },
-        "preAuth": { "type": "object", "description": "Stage 2 and Stage 3 pre-authorization details" },
+        "preAuth": { "type": "object", "description": "Stage 2 and Stage 3 pre-authorization details including policy holder, policy number, and employee/member ID" },
         "billing": { "type": "object", "description": "Stage 4 discharge and billing breakdown" },
-        "finalApproval": { "type": "object", "description": "Stage 5 final approval and query status" },
+        "finalApproval": { "type": "object", "description": "Stage 5 final approval, total bill, deduction bifurcation (discount, co-pay, deductibles, other deductions), and query status" },
         "dispatch": { "type": "object", "description": "Stage 6 portal and courier dispatch details" },
         "settlement": { "type": "object", "description": "Stage 7 and Stage 8 settlement and closure details" },
         "createdAt": { "type": "string", "format": "date-time" },
@@ -156,6 +157,7 @@
         "phone": { "type": "string", "maxLength": 40 },
         "assignedHospital": { "type": "string", "maxLength": 160 },
         "role": { "type": "string", "enum": ["coordinator", "admin"] },
+        "permissions": { "type": "object", "description": "Pre-assigned claim view, update, and delete permissions" },
         "createdBy": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_-]+$" },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
@@ -178,6 +180,16 @@
         "createdAt": { "type": "string", "format": "date-time" }
       },
       "required": ["claimId", "ownerId", "stage", "docCategory", "fileName", "mimeType", "fileSize", "notes", "createdAt"]
+    },
+    "AdminGrant": {
+      "title": "AdminGrant",
+      "description": "Root-admin-managed admin privilege marker keyed by user UID.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_-]+$" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "updatedAt"]
     }
   },
   "firestore": {
@@ -208,6 +220,10 @@
     "/claims/{claimId}/documents/{docId}": {
       "schema": { "$ref": "#/entities/ClaimDocument" },
       "description": "Uploaded claim document metadata entries organized by workflow stage."
+    },
+    "/admins/{userId}": {
+      "schema": { "$ref": "#/entities/AdminGrant" },
+      "description": "Root-admin-managed admin access grants."
     }
   }
 }

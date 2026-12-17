@@ -5,12 +5,15 @@ import { StatusLabel } from './StatusLabel';
 
 export type ClaimColumnId =
   | 'claimPatient'
+  | 'policyDetails'
   | 'hospitalTpaInsurer'
   | 'doa'
   | 'dod'
+  | 'preAuthDate'
   | 'diagnosis'
   | 'status'
   | 'billAmount'
+  | 'finalDeductions'
   | 'approvedAmount'
   | 'tdsAmount'
   | 'settledAmount'
@@ -39,6 +42,21 @@ export const CLAIM_TABLE_COLUMNS: ClaimColumnDef[] = [
         <div className="font-semibold text-slate-900">{c.patientName}</div>
         <div className="text-[11px] text-slate-500 font-mono mt-0.5">
           {c.claimNumber} · {c.patientId}
+        </div>
+      </div>
+    ),
+  },
+  {
+    id: 'policyDetails',
+    label: 'Policy / Member ID',
+    defaultVisible: false,
+    getCsvValue: (c) =>
+      [c.policyHolderName, c.policyNumber, c.memberId].filter(Boolean).join(' | '),
+    renderCell: (c) => (
+      <div className="max-w-[220px]">
+        <div className="text-slate-900 truncate">{c.policyHolderName || '—'}</div>
+        <div className="text-[11px] text-slate-500 font-mono truncate mt-0.5">
+          {[c.policyNumber, c.memberId].filter(Boolean).join(' · ') || '—'}
         </div>
       </div>
     ),
@@ -80,6 +98,17 @@ export const CLAIM_TABLE_COLUMNS: ClaimColumnDef[] = [
     ),
   },
   {
+    id: 'preAuthDate',
+    label: 'Pre-Auth Date',
+    defaultVisible: false,
+    getCsvValue: (c) => c.preAuthApprovalDate || '',
+    renderCell: (c) => (
+      <span className="font-mono tabular-nums text-slate-700 whitespace-nowrap">
+        {c.preAuthApprovalDate || '—'}
+      </span>
+    ),
+  },
+  {
     id: 'diagnosis',
     label: 'Diagnosis',
     defaultVisible: false,
@@ -112,6 +141,38 @@ export const CLAIM_TABLE_COLUMNS: ClaimColumnDef[] = [
         {formatINR(c.finalBillAmount || c.estimatedClaimAmount)}
       </div>
     ),
+  },
+  {
+    id: 'finalDeductions',
+    label: 'TPA Deductions',
+    align: 'right',
+    defaultVisible: false,
+    getCsvValue: (c) =>
+      (c.finalDiscount || 0) +
+      (c.finalCoPay || 0) +
+      (c.finalDeductibles || 0) +
+      (c.finalOtherDeductions || 0),
+    renderCell: (c) => {
+      const totalDed =
+        (c.finalDiscount || 0) +
+        (c.finalCoPay || 0) +
+        (c.finalDeductibles || 0) +
+        (c.finalOtherDeductions || 0);
+      const parts = [
+        c.finalDiscount > 0 ? `Disc ${formatINR(c.finalDiscount)}` : '',
+        c.finalCoPay > 0 ? `Co-Pay ${formatINR(c.finalCoPay)}` : '',
+        c.finalDeductibles > 0 ? `Ded ${formatINR(c.finalDeductibles)}` : '',
+        c.finalOtherDeductions > 0 ? `Other ${formatINR(c.finalOtherDeductions)}` : '',
+      ].filter(Boolean);
+      return (
+        <div
+          className="text-right font-mono tabular-nums text-red-700 whitespace-nowrap"
+          title={parts.join(' | ')}
+        >
+          {totalDed > 0 ? formatINR(totalDed) : '—'}
+        </div>
+      );
+    },
   },
   {
     id: 'approvedAmount',

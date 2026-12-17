@@ -21,17 +21,24 @@ import {
   deleteMasterItem,
   deleteUserAssignment,
   fetchAdminUsersWithEmails,
+  normalizeUserPermissions,
   seedDefaultMasters,
   updateMasterItem,
   updateUserAccessApproval,
   updateUserAssignment,
   updateUserHospitalAssignment,
 } from '../lib/claimsService';
-import type {
-  MasterCategory,
-  MasterItem,
-  UserAssignmentRecord,
-  UserProfile,
+import {
+  formatAuthIdentifierForDisplay,
+  normalizeAuthIdentifier,
+} from '../lib/authIdentifier';
+import {
+  DEFAULT_USER_PERMISSIONS,
+  type MasterCategory,
+  type MasterItem,
+  type UserAssignmentRecord,
+  type UserClaimPermissions,
+  type UserProfile,
 } from '../types/claim';
 
 interface MasterDataViewProps {
@@ -122,6 +129,9 @@ export function MasterDataView({
   const [usersLoading, setUsersLoading] = useState(false);
   const [userDraftHospitals, setUserDraftHospitals] = useState<Record<string, string>>({});
   const [userDraftRoles, setUserDraftRoles] = useState<Record<string, 'coordinator' | 'admin'>>({});
+  const [userDraftPermissions, setUserDraftPermissions] = useState<
+    Record<string, UserClaimPermissions>
+  >({});
   const [savingUserId, setSavingUserId] = useState<string | null>(null);
 
   const [editingAssignmentId, setEditingAssignmentId] = useState<string | null>(null);
@@ -130,6 +140,9 @@ export function MasterDataView({
   const [staffPhone, setStaffPhone] = useState('');
   const [staffHospital, setStaffHospital] = useState('');
   const [staffRole, setStaffRole] = useState<'coordinator' | 'admin'>('coordinator');
+  const [staffPermissions, setStaffPermissions] = useState<UserClaimPermissions>({
+    ...DEFAULT_USER_PERMISSIONS,
+  });
 
   const [saving, setSaving] = useState(false);
   const [seeding, setSeeding] = useState(false);
@@ -172,17 +185,20 @@ export function MasterDataView({
     if (!isAdmin) return;
     setUsersLoading(true);
     try {
-      const list = await fetchAdminUsersWithEmails();
+      const list = await fetchAdminUsersWithEmails(currentUserId);
       list.sort((a, b) => a.displayName.localeCompare(b.displayName));
       setRegisteredUsers(list);
       const hospMap: Record<string, string> = {};
       const roleMap: Record<string, 'coordinator' | 'admin'> = {};
+      const permMap: Record<string, UserClaimPermissions> = {};
       for (const u of list) {
         hospMap[u.uid] = u.assignedHospital || '';
         roleMap[u.uid] = u.role;
+        permMap[u.uid] = normalizeUserPermissions(u.permissions);
       }
       setUserDraftHospitals(hospMap);
       setUserDraftRoles(roleMap);
+      setUserDraftPermissions(permMap);
     } catch (err) {
       setFeedback({
         type: 'err',
@@ -191,7 +207,7 @@ export function MasterDataView({
     } finally {
       setUsersLoading(false);
     }
-  }, [isAdmin]);
+  }, [isAdmin, currentUserId]);
 
   useEffect(() => {
     if (focusUsersTrigger > 0 && isAdmin) {
@@ -260,15 +276,17 @@ export function MasterDataView({
     setStaffPhone('');
     setStaffHospital('');
     setStaffRole('coordinator');
+    setStaffPermissions({ ...DEFAULT_USER_PERMISSIONS });
   }
 
   function startEditAssignment(asg: UserAssignmentRecord) {
     setEditingAssignmentId(asg.id);
     setStaffName(asg.name);
-    setStaffEmail(asg.email);
+    setStaffEmail(formatAuthIdentifierForDisplay(asg.email));
     setStaffPhone(asg.phone || '');
     setStaffHospital(asg.assignedHospital || '');
     setStaffRole(asg.role || 'coordinator');
+    setStaffPermissions(normalizeUserPermissions(asg.permissions));
     setFeedback(null);
   }
 
@@ -339,9 +357,27 @@ export function MasterDataView({
   async function handleSaveStaffAssignment(e: React.FormEvent) {
     e.preventDefault();
     if (!isAdmin || !staffName.trim() || !staffEmail.trim()) return;
-    setSaving(true);
     setFeedback(null);
-    const normalizedEmail = staffEmail.trim().toLowerCase();
+    let normalized;
+    try {
+      normalized = normalizeAuthIdentifier(staffEmail);
+    } catch (validationErr) {
+      setFeedback({
+        type: 'err',
+        text:
+          validationErr instanceof Error
+            ? validationErr.message
+            : 'Please enter a valid Login ID or Email.',
+      });
+      return;
+    }
+    setSaving(true);
+    const normalizedEmail = normalized.authEmail;
+    const displayId = normalized.displayIdentifier;
+    const effectivePerms: UserClaimPermissions =
+      staffRole === 'admin'
+        ? { canView: true, canUpdate: true, canDelete: true }
+        : normalizeUserPermissions(staffPermissions);
     try {
       if (editingAssignmentId) {
         await updateUserAssignment(editingAssignmentId, {
@@ -350,6 +386,7 @@ export function MasterDataView({
           phone: staffPhone,
           assignedHospital: staffHospital,
           role: staffRole,
+          permissions: effectivePerms,
         });
       } else {
         await createUserAssignment(currentUserId, {
@@ -358,6 +395,7 @@ export function MasterDataView({
           phone: staffPhone,
           assignedHospital: staffHospital,
           role: staffRole,
+          permissions: effectivePerms,
         });
       }
 
@@ -370,6 +408,7 @@ export function MasterDataView({
           assignedHospital: staffHospital,
           role: staffRole,
           displayName: staffName,
+          permissions: effectivePerms,
         });
         await loadRegisteredUsers();
       }
@@ -377,8 +416,8 @@ export function MasterDataView({
       setFeedback({
         type: 'ok',
         text: editingAssignmentId
-          ? `Updated hospital assignment for ${normalizedEmail}.`
-          : `Saved hospital assignment for ${normalizedEmail}.`,
+          ? `Updated hospital assignment for ${displayId}.`
+          : `Saved hospital assignment for ${displayId}.`,
       });
       resetStaffForm();
     } catch (err) {
@@ -397,7 +436,10 @@ export function MasterDataView({
     try {
       await deleteUserAssignment(asg.id);
       if (editingAssignmentId === asg.id) resetStaffForm();
-      setFeedback({ type: 'ok', text: `Removed assignment for ${asg.email}.` });
+      setFeedback({
+        type: 'ok',
+        text: `Removed assignment for ${formatAuthIdentifierForDisplay(asg.email)}.`,
+      });
     } catch (err) {
       setFeedback({
         type: 'err',
@@ -410,12 +452,17 @@ export function MasterDataView({
     if (!isAdmin) return;
     const nextHosp = userDraftHospitals[u.uid] ?? '';
     const nextRole = userDraftRoles[u.uid] ?? u.role;
+    const nextPerms: UserClaimPermissions =
+      nextRole === 'admin'
+        ? { canView: true, canUpdate: true, canDelete: true }
+        : normalizeUserPermissions(userDraftPermissions[u.uid] ?? u.permissions);
     setSavingUserId(u.uid);
     setFeedback(null);
     try {
       await updateUserHospitalAssignment(u.uid, {
         assignedHospital: nextHosp,
         role: nextRole,
+        permissions: nextPerms,
       });
 
       // Also sync matching userAssignment record if present
@@ -431,6 +478,7 @@ export function MasterDataView({
             phone: matchedAsg.phone,
             assignedHospital: nextHosp,
             role: nextRole,
+            permissions: nextPerms,
           });
         }
       }
@@ -438,7 +486,7 @@ export function MasterDataView({
       await loadRegisteredUsers();
       setFeedback({
         type: 'ok',
-        text: `Updated hospital access for ${u.displayName}${nextHosp ? ` (${nextHosp})` : ''}.`,
+        text: `Updated access & permissions for ${u.displayName}${nextHosp ? ` (${nextHosp})` : ''}.`,
       });
     } catch (err) {
       setFeedback({
@@ -457,6 +505,10 @@ export function MasterDataView({
     if (!isAdmin) return;
     const draftHosp = userDraftHospitals[u.uid] ?? u.assignedHospital ?? '';
     const draftRole = userDraftRoles[u.uid] ?? u.role;
+    const draftPerms: UserClaimPermissions =
+      draftRole === 'admin'
+        ? { canView: true, canUpdate: true, canDelete: true }
+        : normalizeUserPermissions(userDraftPermissions[u.uid] ?? u.permissions);
     setSavingUserId(u.uid);
     setFeedback(null);
     try {
@@ -464,6 +516,7 @@ export function MasterDataView({
         accessStatus: decision,
         assignedHospital: draftHosp,
         role: draftRole,
+        permissions: draftPerms,
       });
 
       const userEmailLower = (u.email || '').toLowerCase();
@@ -478,6 +531,7 @@ export function MasterDataView({
             phone: matchedAsg.phone,
             assignedHospital: draftHosp,
             role: draftRole,
+            permissions: draftPerms,
           });
         }
       }
@@ -690,13 +744,13 @@ export function MasterDataView({
 
                 <div>
                   <label className="block text-xs font-medium text-slate-700 mb-1">
-                    Google Sign-In Email *
+                    Login ID or Email *
                   </label>
                   <input
-                    type="email"
+                    type="text"
                     required
                     maxLength={200}
-                    placeholder="coordinator@hospital.com"
+                    placeholder="apollo_desk or staff@hospital.com"
                     value={staffEmail}
                     onChange={(e) => setStaffEmail(e.target.value)}
                     className="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-700/20 focus:border-teal-700"
@@ -762,6 +816,65 @@ export function MasterDataView({
                   )}
                 </div>
 
+                <div className="p-3 bg-slate-50 border border-slate-200 rounded-lg space-y-2">
+                  <div className="text-xs font-medium text-slate-700">
+                    Claim Permissions (View · Update · Delete)
+                  </div>
+                  {staffRole === 'admin' ? (
+                    <div className="text-[11px] text-slate-600">
+                      Administrators automatically have full View, Update, and Delete permissions.
+                    </div>
+                  ) : (
+                    <div className="flex flex-wrap items-center gap-4">
+                      <label className="inline-flex items-center gap-1.5 text-xs text-slate-700 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={staffPermissions.canView}
+                          onChange={(e) =>
+                            setStaffPermissions((prev) => ({
+                              ...prev,
+                              canView: e.target.checked,
+                            }))
+                          }
+                          className="rounded border-slate-300 text-teal-700 focus:ring-teal-700"
+                        />
+                        <span>View</span>
+                      </label>
+                      <label className="inline-flex items-center gap-1.5 text-xs text-slate-700 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={staffPermissions.canUpdate}
+                          onChange={(e) =>
+                            setStaffPermissions((prev) => ({
+                              ...prev,
+                              canUpdate: e.target.checked,
+                            }))
+                          }
+                          className="rounded border-slate-300 text-teal-700 focus:ring-teal-700"
+                        />
+                        <span>Update</span>
+                      </label>
+                      <label className="inline-flex items-center gap-1.5 text-xs text-slate-700 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={staffPermissions.canDelete}
+                          onChange={(e) =>
+                            setStaffPermissions((prev) => ({
+                              ...prev,
+                              canDelete: e.target.checked,
+                            }))
+                          }
+                          className="rounded border-slate-300 text-teal-700 focus:ring-teal-700"
+                        />
+                        <span>Delete</span>
+                      </label>
+                    </div>
+                  )}
+                  <p className="text-[11px] text-slate-500">
+                    Approved users can always log new patient claims via &ldquo;New Patient Claim&rdquo;.
+                  </p>
+                </div>
+
                 <button
                   type="submit"
                   disabled={saving || !staffName.trim() || !staffEmail.trim()}
@@ -816,6 +929,9 @@ export function MasterDataView({
                     {pendingUsers.map((u) => {
                       const draftHosp = userDraftHospitals[u.uid] ?? u.assignedHospital ?? '';
                       const draftRole = userDraftRoles[u.uid] ?? u.role;
+                      const draftPerms = normalizeUserPermissions(
+                        userDraftPermissions[u.uid] ?? u.permissions,
+                      );
                       return (
                         <div
                           key={u.uid}
@@ -827,7 +943,7 @@ export function MasterDataView({
                                 {u.displayName}
                               </div>
                               <div className="text-xs font-mono text-slate-600 truncate">
-                                {u.email || u.uid}
+                                {formatAuthIdentifierForDisplay(u.email) || u.uid}
                               </div>
                             </div>
                             <span className="text-xs font-semibold text-amber-700">
@@ -860,7 +976,11 @@ export function MasterDataView({
                               }
                               className="px-2.5 py-1.5 text-xs bg-white border border-slate-200 rounded-lg flex-1 min-w-[180px]"
                             >
-                              <option value="">Unassigned (Own Claims)</option>
+                              <option value="">
+                                {draftRole === 'admin'
+                                  ? 'All Hospitals (Admin)'
+                                  : 'Unassigned (Own Claims)'}
+                              </option>
                               {hospitalMasterNames.map((h) => (
                                 <option key={h} value={h}>
                                   {h}
@@ -891,6 +1011,56 @@ export function MasterDataView({
                               Decline
                             </button>
                           </div>
+
+                          {draftRole !== 'admin' && (
+                            <div className="flex flex-wrap items-center gap-4 text-xs text-slate-700 pt-0.5">
+                              <span className="text-[11px] font-medium text-slate-500">
+                                Permissions:
+                              </span>
+                              <label className="inline-flex items-center gap-1.5 cursor-pointer">
+                                <input
+                                  type="checkbox"
+                                  checked={draftPerms.canView}
+                                  onChange={(e) =>
+                                    setUserDraftPermissions((prev) => ({
+                                      ...prev,
+                                      [u.uid]: { ...draftPerms, canView: e.target.checked },
+                                    }))
+                                  }
+                                  className="rounded border-slate-300 text-teal-700 focus:ring-teal-700"
+                                />
+                                <span>View</span>
+                              </label>
+                              <label className="inline-flex items-center gap-1.5 cursor-pointer">
+                                <input
+                                  type="checkbox"
+                                  checked={draftPerms.canUpdate}
+                                  onChange={(e) =>
+                                    setUserDraftPermissions((prev) => ({
+                                      ...prev,
+                                      [u.uid]: { ...draftPerms, canUpdate: e.target.checked },
+                                    }))
+                                  }
+                                  className="rounded border-slate-300 text-teal-700 focus:ring-teal-700"
+                                />
+                                <span>Update</span>
+                              </label>
+                              <label className="inline-flex items-center gap-1.5 cursor-pointer">
+                                <input
+                                  type="checkbox"
+                                  checked={draftPerms.canDelete}
+                                  onChange={(e) =>
+                                    setUserDraftPermissions((prev) => ({
+                                      ...prev,
+                                      [u.uid]: { ...draftPerms, canDelete: e.target.checked },
+                                    }))
+                                  }
+                                  className="rounded border-slate-300 text-teal-700 focus:ring-teal-700"
+                                />
+                                <span>Delete</span>
+                              </label>
+                            </div>
+                          )}
                         </div>
                       );
                     })}
@@ -921,8 +1091,19 @@ export function MasterDataView({
                     {nonPendingUsers.map((u) => {
                       const draftHosp = userDraftHospitals[u.uid] ?? u.assignedHospital ?? '';
                       const draftRole = userDraftRoles[u.uid] ?? u.role;
+                      const savedPerms = normalizeUserPermissions(u.permissions);
+                      const draftPerms = normalizeUserPermissions(
+                        userDraftPermissions[u.uid] ?? u.permissions,
+                      );
+                      const permsDirty =
+                        draftRole !== 'admin' &&
+                        (draftPerms.canView !== savedPerms.canView ||
+                          draftPerms.canUpdate !== savedPerms.canUpdate ||
+                          draftPerms.canDelete !== savedPerms.canDelete);
                       const isDirty =
-                        draftHosp !== (u.assignedHospital || '') || draftRole !== u.role;
+                        draftHosp !== (u.assignedHospital || '') ||
+                        draftRole !== u.role ||
+                        permsDirty;
                       const isProtectedAdmin =
                         u.uid === currentUserId ||
                         (u.email || '').toLowerCase() === 'tousheef@gmail.com';
@@ -939,7 +1120,7 @@ export function MasterDataView({
                                 {u.displayName}
                               </div>
                               <div className="text-xs font-mono text-slate-500 truncate">
-                                {u.email || u.uid}
+                                {formatAuthIdentifierForDisplay(u.email) || u.uid}
                               </div>
                             </div>
                             <span
@@ -977,7 +1158,11 @@ export function MasterDataView({
                               }
                               className="px-2.5 py-1.5 text-xs bg-white border border-slate-200 rounded-lg flex-1 min-w-[180px]"
                             >
-                              <option value="">Unassigned (Own Claims)</option>
+                              <option value="">
+                                {draftRole === 'admin'
+                                  ? 'All Hospitals (Admin)'
+                                  : 'Unassigned (Own Claims)'}
+                              </option>
                               {hospitalMasterNames.map((h) => (
                                 <option key={h} value={h}>
                                   {h}
@@ -992,7 +1177,11 @@ export function MasterDataView({
                               type="button"
                               disabled={!isDirty || savingUserId === u.uid}
                               onClick={() => handleUpdateRegisteredUser(u)}
-                              className="px-3 py-1.5 text-xs font-semibold text-white bg-teal-700 hover:bg-teal-800 disabled:bg-slate-200 disabled:text-slate-500 rounded-lg transition-colors cursor-pointer whitespace-nowrap"
+                              className={`px-3 py-1.5 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap ${
+                                isDirty && savingUserId !== u.uid
+                                  ? 'text-white bg-teal-700 hover:bg-teal-800 cursor-pointer'
+                                  : 'text-slate-500 bg-slate-100 border border-slate-200 cursor-not-allowed'
+                              }`}
                             >
                               {savingUserId === u.uid ? 'Saving...' : 'Save'}
                             </button>
@@ -1014,6 +1203,56 @@ export function MasterDataView({
                               </button>
                             )}
                           </div>
+
+                          {!isProtectedAdmin && draftRole !== 'admin' && (
+                            <div className="flex flex-wrap items-center gap-4 text-xs text-slate-700">
+                              <span className="text-[11px] font-medium text-slate-500">
+                                Permissions:
+                              </span>
+                              <label className="inline-flex items-center gap-1.5 cursor-pointer">
+                                <input
+                                  type="checkbox"
+                                  checked={draftPerms.canView}
+                                  onChange={(e) =>
+                                    setUserDraftPermissions((prev) => ({
+                                      ...prev,
+                                      [u.uid]: { ...draftPerms, canView: e.target.checked },
+                                    }))
+                                  }
+                                  className="rounded border-slate-300 text-teal-700 focus:ring-teal-700"
+                                />
+                                <span>View</span>
+                              </label>
+                              <label className="inline-flex items-center gap-1.5 cursor-pointer">
+                                <input
+                                  type="checkbox"
+                                  checked={draftPerms.canUpdate}
+                                  onChange={(e) =>
+                                    setUserDraftPermissions((prev) => ({
+                                      ...prev,
+                                      [u.uid]: { ...draftPerms, canUpdate: e.target.checked },
+                                    }))
+                                  }
+                                  className="rounded border-slate-300 text-teal-700 focus:ring-teal-700"
+                                />
+                                <span>Update</span>
+                              </label>
+                              <label className="inline-flex items-center gap-1.5 cursor-pointer">
+                                <input
+                                  type="checkbox"
+                                  checked={draftPerms.canDelete}
+                                  onChange={(e) =>
+                                    setUserDraftPermissions((prev) => ({
+                                      ...prev,
+                                      [u.uid]: { ...draftPerms, canDelete: e.target.checked },
+                                    }))
+                                  }
+                                  className="rounded border-slate-300 text-teal-700 focus:ring-teal-700"
+                                />
+                                <span>Delete</span>
+                              </label>
+                            </div>
+                          )}
                         </div>
                       );
                     })}
@@ -1037,6 +1276,7 @@ export function MasterDataView({
                 <div className="divide-y divide-slate-100">
                   {userAssignments.map((asg) => {
                     const isRegistered = registeredEmailSet.has(asg.email.toLowerCase());
+                    const asgPerms = normalizeUserPermissions(asg.permissions);
                     return (
                       <div
                         key={asg.id}
@@ -1061,11 +1301,23 @@ export function MasterDataView({
                             </span>
                           </div>
                           <div className="text-xs font-mono text-slate-600">
-                            {asg.email}
+                            {formatAuthIdentifierForDisplay(asg.email)}
                             {asg.phone ? ` · Tel: ${asg.phone}` : ''}
                           </div>
                           <div className="text-xs text-teal-800 font-medium">
                             Assigned Hospital: {asg.assignedHospital || 'All / Unrestricted'}
+                          </div>
+                          <div className="text-[11px] text-slate-600">
+                            Permissions:{' '}
+                            {asg.role === 'admin'
+                              ? 'Full Access (View · Update · Delete)'
+                              : [
+                                  asgPerms.canView ? 'View' : null,
+                                  asgPerms.canUpdate ? 'Update' : null,
+                                  asgPerms.canDelete ? 'Delete' : null,
+                                ]
+                                  .filter(Boolean)
+                                  .join(' · ') || 'Claim Entry Only (No View/Update/Delete)'}
                           </div>
                         </div>
 
