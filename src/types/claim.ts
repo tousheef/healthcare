@@ -52,9 +52,6 @@ export interface ClaimRecord {
   admissionDate: string; // YYYY-MM-DD
 
   // Stage 2: Pre-Auth Entry
-  policyHolderName: string;
-  policyNumber: string;
-  memberId: string;
   estimatedClaimAmount: number;
   treatmentProcedure: string;
   preAuthRequiredDocs: string[];
@@ -84,12 +81,6 @@ export interface ClaimRecord {
   finalQueryStatus: QueryStatus;
   finalQueryNotes: string;
   finalResubmitCount: number;
-  finalTotalBillAmount: number;
-  finalDiscount: number;
-  finalCoPay: number;
-  finalDeductibles: number;
-  finalOtherDeductions: number;
-  finalDeductionNotes: string;
   finalApprovedAmount: number;
   finalApprovalDate: string;
   finalApprovalRef: string;
@@ -175,18 +166,6 @@ export interface MasterItem {
 
 export type UserAccessStatus = 'PENDING' | 'APPROVED' | 'REJECTED';
 
-export interface UserClaimPermissions {
-  canView: boolean;
-  canUpdate: boolean;
-  canDelete: boolean;
-}
-
-export const DEFAULT_USER_PERMISSIONS: UserClaimPermissions = {
-  canView: true,
-  canUpdate: true,
-  canDelete: false,
-};
-
 export interface UserProfile {
   uid: string;
   displayName: string;
@@ -194,7 +173,6 @@ export interface UserProfile {
   accessStatus?: UserAccessStatus;
   assignedHospital: string;
   assignmentId?: string;
-  permissions?: UserClaimPermissions;
   email?: string;
   createdAt?: Timestamp | null;
   updatedAt?: Timestamp | null;
@@ -207,7 +185,6 @@ export interface UserAssignmentRecord {
   phone: string;
   assignedHospital: string;
   role: 'coordinator' | 'admin';
-  permissions?: UserClaimPermissions;
   createdBy: string;
   createdAt?: Timestamp | null;
   updatedAt?: Timestamp | null;
@@ -405,9 +382,6 @@ export const DEFAULT_MASTERS: Array<{
 export const FIELD_LIMITS = {
   patientId: 64,
   patientName: 120,
-  policyHolderName: 120,
-  policyNumber: 80,
-  memberId: 80,
   hospital: 160,
   insuranceCompany: 160,
   tpaName: 160,

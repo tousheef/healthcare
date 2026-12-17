@@ -14,10 +14,9 @@ import {
   type Timestamp,
 } from 'firebase/firestore';
 import type { User } from 'firebase/auth';
-import { auth, db } from '../firebase';
+import { db } from '../firebase';
 import {
   DEFAULT_MASTERS,
-  DEFAULT_USER_PERMISSIONS,
   FIELD_LIMITS,
   type ClaimEventType,
   type ClaimRecord,
@@ -28,7 +27,6 @@ import {
   type QueryStatus,
   type SettlementPaymentEntry,
   type UserAccessStatus,
-  type UserClaimPermissions,
   type UserProfile,
   todayISO,
 } from '../types/claim';
@@ -36,18 +34,6 @@ import { handleFirestoreError, OperationType } from './firestoreError';
 
 function clip(value: string, max: number): string {
   return value.trim().slice(0, max);
-}
-
-export function normalizeUserPermissions(
-  raw?: Partial<UserClaimPermissions> | null,
-): UserClaimPermissions {
-  return {
-    canView: raw?.canView !== undefined ? Boolean(raw.canView) : DEFAULT_USER_PERMISSIONS.canView,
-    canUpdate:
-      raw?.canUpdate !== undefined ? Boolean(raw.canUpdate) : DEFAULT_USER_PERMISSIONS.canUpdate,
-    canDelete:
-      raw?.canDelete !== undefined ? Boolean(raw.canDelete) : DEFAULT_USER_PERMISSIONS.canDelete,
-  };
 }
 
 function clampAmount(value: number): number {
@@ -122,9 +108,6 @@ interface FirestoreClaimDoc {
   diagnosis: string;
   admissionDate: string;
   preAuth: {
-    policyHolderName?: string;
-    policyNumber?: string;
-    memberId?: string;
     estimatedClaimAmount: number;
     treatmentProcedure: string;
     requiredDocs: string[];
@@ -152,12 +135,6 @@ interface FirestoreClaimDoc {
     queryStatus: QueryStatus;
     queryNotes: string;
     resubmitCount: number;
-    totalBillAmount?: number;
-    discount?: number;
-    coPay?: number;
-    deductibles?: number;
-    otherDeductions?: number;
-    deductionNotes?: string;
     approvedAmount: number;
     approvalDate: string;
     approvalRef: string;
@@ -238,9 +215,6 @@ export function fromFirestoreClaim(id: string, raw: Record<string, unknown>): Cl
     tpaName: d.tpaName || '',
     diagnosis: d.diagnosis || '',
     admissionDate: d.admissionDate || '',
-    policyHolderName: preAuth.policyHolderName ?? d.policyHolderName ?? '',
-    policyNumber: preAuth.policyNumber ?? d.policyNumber ?? '',
-    memberId: preAuth.memberId ?? d.memberId ?? '',
     estimatedClaimAmount: preAuth.estimatedClaimAmount ?? d.estimatedClaimAmount ?? 0,
     treatmentProcedure: preAuth.treatmentProcedure ?? d.treatmentProcedure ?? '',
     preAuthRequiredDocs: preAuth.requiredDocs ?? d.preAuthRequiredDocs ?? [],
@@ -264,15 +238,6 @@ export function fromFirestoreClaim(id: string, raw: Record<string, unknown>): Cl
     finalQueryStatus: finalApproval.queryStatus ?? d.finalQueryStatus ?? 'NONE',
     finalQueryNotes: finalApproval.queryNotes ?? d.finalQueryNotes ?? '',
     finalResubmitCount: finalApproval.resubmitCount ?? d.finalResubmitCount ?? 0,
-    finalTotalBillAmount:
-      (finalApproval.totalBillAmount ?? d.finalTotalBillAmount ?? 0) > 0
-        ? (finalApproval.totalBillAmount ?? d.finalTotalBillAmount ?? 0)
-        : (billing.finalBillAmount ?? d.finalBillAmount ?? 0),
-    finalDiscount: finalApproval.discount ?? d.finalDiscount ?? 0,
-    finalCoPay: finalApproval.coPay ?? d.finalCoPay ?? 0,
-    finalDeductibles: finalApproval.deductibles ?? d.finalDeductibles ?? 0,
-    finalOtherDeductions: finalApproval.otherDeductions ?? d.finalOtherDeductions ?? 0,
-    finalDeductionNotes: finalApproval.deductionNotes ?? d.finalDeductionNotes ?? '',
     finalApprovedAmount: finalApproval.approvedAmount ?? d.finalApprovedAmount ?? 0,
     finalApprovalDate: finalApproval.approvalDate ?? d.finalApprovalDate ?? '',
     finalApprovalRef: finalApproval.approvalRef ?? d.finalApprovalRef ?? '',
@@ -304,11 +269,7 @@ export async function ensureUserProfile(user: User): Promise<UserProfile> {
   const privateRef = doc(db, 'users', user.uid, 'private', 'info');
   const normalizedEmail = clip((user.email || '').toLowerCase(), 200);
 
-  let matchedAssignment: {
-    id: string;
-    assignedHospital: string;
-    permissions?: UserClaimPermissions;
-  } | null = null;
+  let matchedAssignment: { id: string; assignedHospital: string } | null = null;
   if (normalizedEmail) {
     try {
       const asgSnap = await getDocs(
@@ -320,16 +281,10 @@ export async function ensureUserProfile(user: User): Promise<UserProfile> {
       );
       if (!asgSnap.empty) {
         const asgDoc = asgSnap.docs[0];
-        const asgData = asgDoc.data() as {
-          assignedHospital?: string;
-          permissions?: Partial<UserClaimPermissions>;
-        };
+        const asgData = asgDoc.data() as { assignedHospital?: string };
         matchedAssignment = {
           id: asgDoc.id,
           assignedHospital: clip(asgData.assignedHospital || '', 160),
-          permissions: asgData.permissions
-            ? normalizeUserPermissions(asgData.permissions)
-            : undefined,
         };
       }
     } catch {
@@ -352,13 +307,14 @@ export async function ensureUserProfile(user: User): Promise<UserProfile> {
         });
         assignedHospital = matchedAssignment.assignedHospital;
       }
-      const accessStatus: UserAccessStatus = isRootAdmin
+      const isEffectiveAdmin = isRootAdmin || data.role === 'admin';
+      const accessStatus: UserAccessStatus = isEffectiveAdmin
         ? 'APPROVED'
         : data.accessStatus === 'APPROVED' || data.accessStatus === 'REJECTED' || data.accessStatus === 'PENDING'
           ? data.accessStatus
           : 'PENDING';
 
-      if (!isRootAdmin && !data.accessStatus) {
+      if (!isEffectiveAdmin && !data.accessStatus) {
         await updateDoc(userRef, {
           accessStatus: 'PENDING',
           updatedAt: serverTimestamp(),
@@ -368,12 +324,9 @@ export async function ensureUserProfile(user: User): Promise<UserProfile> {
       return {
         uid: data.uid || user.uid,
         displayName: data.displayName || user.displayName || 'TPA Coordinator',
-        role: isRootAdmin ? 'admin' : data.role === 'admin' ? 'admin' : 'coordinator',
+        role: isEffectiveAdmin ? 'admin' : 'coordinator',
         accessStatus,
         assignedHospital,
-        permissions: isRootAdmin
-          ? { canView: true, canUpdate: true, canDelete: true }
-          : normalizeUserPermissions(data.permissions),
         email: normalizedEmail,
       };
     }
@@ -383,9 +336,6 @@ export async function ensureUserProfile(user: User): Promise<UserProfile> {
     const assignedHospital = matchedAssignment?.assignedHospital || '';
     const role: 'coordinator' | 'admin' = isRootAdmin ? 'admin' : 'coordinator';
     const accessStatus: UserAccessStatus = isRootAdmin ? 'APPROVED' : 'PENDING';
-    const permissions: UserClaimPermissions = isRootAdmin
-      ? { canView: true, canUpdate: true, canDelete: true }
-      : matchedAssignment?.permissions || { ...DEFAULT_USER_PERMISSIONS };
 
     const batch = writeBatch(db);
     batch.set(userRef, {
@@ -395,7 +345,6 @@ export async function ensureUserProfile(user: User): Promise<UserProfile> {
       accessStatus,
       assignedHospital,
       assignmentId: matchedAssignment?.id || '',
-      permissions,
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
     });
@@ -412,7 +361,6 @@ export async function ensureUserProfile(user: User): Promise<UserProfile> {
       role,
       accessStatus,
       assignedHospital,
-      permissions,
       email,
     };
   } catch (error) {
@@ -429,9 +377,6 @@ export interface NewClaimInput {
   tpaName: string;
   diagnosis: string;
   admissionDate: string;
-  policyHolderName?: string;
-  policyNumber?: string;
-  memberId?: string;
   estimatedClaimAmount?: number;
   treatmentProcedure?: string;
   preAuthRequiredDocs?: string[];
@@ -462,9 +407,6 @@ export async function createClaim(ownerId: string, input: NewClaimInput): Promis
     diagnosis: clip(input.diagnosis, FIELD_LIMITS.diagnosis),
     admissionDate: sanitizeDate(input.admissionDate, todayISO()),
     preAuth: {
-      policyHolderName: clip(input.policyHolderName || '', FIELD_LIMITS.policyHolderName),
-      policyNumber: clip(input.policyNumber || '', FIELD_LIMITS.policyNumber),
-      memberId: clip(input.memberId || '', FIELD_LIMITS.memberId),
       estimatedClaimAmount,
       treatmentProcedure: clip(input.treatmentProcedure || '', FIELD_LIMITS.treatmentProcedure),
       requiredDocs: sanitizeDocs(input.preAuthRequiredDocs || []),
@@ -492,12 +434,6 @@ export async function createClaim(ownerId: string, input: NewClaimInput): Promis
       queryStatus: 'NONE' as QueryStatus,
       queryNotes: '',
       resubmitCount: 0,
-      totalBillAmount: 0,
-      discount: 0,
-      coPay: 0,
-      deductibles: 0,
-      otherDeductions: 0,
-      deductionNotes: '',
       approvedAmount: 0,
       approvalDate: '',
       approvalRef: '',
@@ -609,9 +545,6 @@ async function getClaimSubMap<K extends 'preAuth' | 'billing' | 'finalApproval' 
   const parsed = fromFirestoreClaim(claimId, (snap.data() || {}) as Record<string, unknown>);
   if (key === 'preAuth') {
     return {
-      policyHolderName: parsed.policyHolderName,
-      policyNumber: parsed.policyNumber,
-      memberId: parsed.memberId,
       estimatedClaimAmount: parsed.estimatedClaimAmount,
       treatmentProcedure: parsed.treatmentProcedure,
       requiredDocs: parsed.preAuthRequiredDocs,
@@ -643,12 +576,6 @@ async function getClaimSubMap<K extends 'preAuth' | 'billing' | 'finalApproval' 
       queryStatus: parsed.finalQueryStatus,
       queryNotes: parsed.finalQueryNotes,
       resubmitCount: parsed.finalResubmitCount,
-      totalBillAmount: parsed.finalTotalBillAmount,
-      discount: parsed.finalDiscount,
-      coPay: parsed.finalCoPay,
-      deductibles: parsed.finalDeductibles,
-      otherDeductions: parsed.finalOtherDeductions,
-      deductionNotes: parsed.finalDeductionNotes,
       approvedAmount: parsed.finalApprovedAmount,
       approvalDate: parsed.finalApprovalDate,
       approvalRef: parsed.finalApprovalRef,
@@ -718,9 +645,6 @@ export async function savePreAuthEntry(
   claimId: string,
   ownerId: string,
   data: {
-    policyHolderName?: string;
-    policyNumber?: string;
-    memberId?: string;
     estimatedClaimAmount: number;
     treatmentProcedure: string;
     preAuthRequiredDocs: string[];
@@ -738,9 +662,6 @@ export async function savePreAuthEntry(
       status: 'PRE_AUTH_PENDING',
       preAuth: {
         ...prev,
-        policyHolderName: clip(data.policyHolderName ?? prev.policyHolderName ?? '', FIELD_LIMITS.policyHolderName),
-        policyNumber: clip(data.policyNumber ?? prev.policyNumber ?? '', FIELD_LIMITS.policyNumber),
-        memberId: clip(data.memberId ?? prev.memberId ?? '', FIELD_LIMITS.memberId),
         estimatedClaimAmount: clampAmount(data.estimatedClaimAmount),
         treatmentProcedure: clip(data.treatmentProcedure, FIELD_LIMITS.treatmentProcedure),
         requiredDocs: sanitizeDocs(data.preAuthRequiredDocs),
@@ -927,12 +848,6 @@ export async function approveFinalClaim(
   claimId: string,
   ownerId: string,
   data: {
-    totalBillAmount?: number;
-    discount?: number;
-    coPay?: number;
-    deductibles?: number;
-    otherDeductions?: number;
-    deductionNotes?: string;
     approvedAmount: number;
     approvalDate: string;
     approvalRef: string;
@@ -941,21 +856,6 @@ export async function approveFinalClaim(
 ) {
   const prev = await getClaimSubMap(claimId, 'finalApproval');
   const nextStage = data.advanceToDispatch ? 6 : 5;
-  const totalBillAmount = clampAmount(data.totalBillAmount ?? prev.totalBillAmount ?? 0);
-  const discount = clampAmount(data.discount ?? prev.discount ?? 0);
-  const coPay = clampAmount(data.coPay ?? prev.coPay ?? 0);
-  const deductibles = clampAmount(data.deductibles ?? prev.deductibles ?? 0);
-  const otherDeductions = clampAmount(data.otherDeductions ?? prev.otherDeductions ?? 0);
-  const deductionNotes = clip(data.deductionNotes ?? prev.deductionNotes ?? '', FIELD_LIMITS.notes);
-  const totalDeductions = discount + coPay + deductibles + otherDeductions;
-
-  const bifurcationParts = [
-    discount > 0 ? `Discount: ₹${discount.toLocaleString('en-IN')}` : '',
-    coPay > 0 ? `Co-Pay: ₹${coPay.toLocaleString('en-IN')}` : '',
-    deductibles > 0 ? `Deductibles: ₹${deductibles.toLocaleString('en-IN')}` : '',
-    otherDeductions > 0 ? `Other: ₹${otherDeductions.toLocaleString('en-IN')}` : '',
-  ].filter(Boolean);
-
   await commitStageUpdate(
     claimId,
     ownerId,
@@ -965,12 +865,6 @@ export async function approveFinalClaim(
       finalApproval: {
         ...prev,
         queryStatus: 'APPROVED',
-        totalBillAmount,
-        discount,
-        coPay,
-        deductibles,
-        otherDeductions,
-        deductionNotes,
         approvedAmount: clampAmount(data.approvedAmount),
         approvalDate: sanitizeDate(data.approvalDate, todayISO()),
         approvalRef: clip(data.approvalRef, FIELD_LIMITS.refNo),
@@ -979,10 +873,7 @@ export async function approveFinalClaim(
     {
       stage: 5,
       eventType: 'FINAL_APPROVED',
-      summary:
-        totalDeductions > 0
-          ? `Final Approval sanctioned by TPA for ₹${clampAmount(data.approvedAmount).toLocaleString('en-IN')} against Bill ₹${totalBillAmount.toLocaleString('en-IN')} (Deductions ₹${totalDeductions.toLocaleString('en-IN')}: ${bifurcationParts.join(', ')}).`
-          : `Final Approval sanctioned by TPA for ₹${clampAmount(data.approvedAmount).toLocaleString('en-IN')}.`,
+      summary: `Final Approval sanctioned by TPA for ₹${clampAmount(data.approvedAmount).toLocaleString('en-IN')}.`,
       referenceNo: data.approvalRef,
       amount: data.approvedAmount,
     },
@@ -1359,7 +1250,7 @@ export async function seedDefaultMasters(createdBy: string): Promise<void> {
   }
 }
 
-export async function fetchAdminUsersWithEmails(currentUserId?: string): Promise<UserProfile[]> {
+export async function fetchAdminUsersWithEmails(): Promise<UserProfile[]> {
   try {
     const snap = await getDocs(query(collection(db, 'users'), limit(200)));
     const profiles = await Promise.all(
@@ -1374,138 +1265,28 @@ export async function fetchAdminUsersWithEmails(currentUserId?: string): Promise
         } catch {
           // Ignore if private doc missing
         }
-        const isRootEmail = email.toLowerCase() === 'tousheef@gmail.com';
-        const isEffectiveAdmin = d.role === 'admin' || isRootEmail;
-        const rawStatus: UserAccessStatus =
-          d.accessStatus === 'APPROVED' || d.accessStatus === 'REJECTED' || d.accessStatus === 'PENDING'
+        const isEffectiveAdmin = d.role === 'admin' || email.toLowerCase() === 'tousheef@gmail.com';
+        const accessStatus: UserAccessStatus = isEffectiveAdmin
+          ? 'APPROVED'
+          : d.accessStatus === 'APPROVED' || d.accessStatus === 'REJECTED' || d.accessStatus === 'PENDING'
             ? d.accessStatus
             : 'PENDING';
-        const accessStatus: UserAccessStatus = isRootEmail ? 'APPROVED' : rawStatus;
         return {
           uid: d.uid || uDoc.id,
           displayName: d.displayName || 'Coordinator',
           role: (isEffectiveAdmin ? 'admin' : 'coordinator') as 'admin' | 'coordinator',
           accessStatus,
-          assignedHospital: (d.assignedHospital || '').trim(),
+          assignedHospital: d.assignedHospital || '',
           assignmentId: d.assignmentId || '',
-          permissions: isEffectiveAdmin
-            ? { canView: true, canUpdate: true, canDelete: true }
-            : normalizeUserPermissions(d.permissions),
           email,
           createdAt: d.createdAt ?? null,
           updatedAt: d.updatedAt ?? null,
         };
       }),
     );
-
-    const scoreProfile = (p: UserProfile): number => {
-      let score = 0;
-      if (currentUserId && p.uid === currentUserId) score += 10000;
-      if (p.accessStatus === 'APPROVED') score += 1000;
-      if (p.assignedHospital) score += 100;
-      return score;
-    };
-
-    const byEmail = new Map<string, UserProfile>();
-    const noEmail: UserProfile[] = [];
-    for (const p of profiles) {
-      const key = (p.email || '').trim().toLowerCase();
-      if (!key) {
-        noEmail.push(p);
-        continue;
-      }
-      const existing = byEmail.get(key);
-      if (!existing) {
-        byEmail.set(key, p);
-        continue;
-      }
-      const sNew = scoreProfile(p);
-      const sOld = scoreProfile(existing);
-      const tNew = p.updatedAt?.toMillis ? p.updatedAt.toMillis() : 0;
-      const tOld = existing.updatedAt?.toMillis ? existing.updatedAt.toMillis() : 0;
-      if (sNew > sOld || (sNew === sOld && tNew > tOld)) {
-        byEmail.set(key, p);
-      }
-    }
-
-    const result = [...byEmail.values(), ...noEmail];
-    if (authIsRootAdminEmail()) {
-      for (const p of result) {
-        if (p.role === 'admin' && (p.email || '').toLowerCase() !== 'tousheef@gmail.com') {
-          await syncAdminGrant(p.uid, 'admin');
-          if (p.accessStatus !== 'APPROVED') {
-            try {
-              await updateDoc(doc(db, 'users', p.uid), {
-                accessStatus: 'APPROVED',
-                updatedAt: serverTimestamp(),
-              });
-              p.accessStatus = 'APPROVED';
-            } catch {
-              // Ignore if unable to update accessStatus
-            }
-          }
-        }
-      }
-    }
-    return result;
+    return profiles;
   } catch (error) {
     handleFirestoreError(error, OperationType.LIST, 'users');
-  }
-}
-
-function authIsRootAdminEmail(): boolean {
-  return auth.currentUser?.email?.toLowerCase() === 'tousheef@gmail.com';
-}
-
-export async function syncRootAdminGrants(): Promise<void> {
-  if (!authIsRootAdminEmail()) return;
-  try {
-    const snap = await getDocs(query(collection(db, 'users'), limit(200)));
-    for (const uDoc of snap.docs) {
-      const data = uDoc.data() as Partial<UserProfile>;
-      const uid = data.uid || uDoc.id;
-      if (!uid) continue;
-
-      const updates: Record<string, unknown> = {};
-      if (typeof data.assignedHospital === 'string' && data.assignedHospital !== data.assignedHospital.trim()) {
-        updates.assignedHospital = clip(data.assignedHospital, 160);
-      }
-
-      if (data.role === 'admin' && uid !== auth.currentUser?.uid) {
-        await syncAdminGrant(uid, 'admin');
-        if (data.accessStatus !== 'APPROVED') {
-          updates.accessStatus = 'APPROVED';
-        }
-      }
-
-      if (Object.keys(updates).length > 0) {
-        try {
-          updates.updatedAt = serverTimestamp();
-          await updateDoc(doc(db, 'users', uid), updates);
-        } catch {
-          // Ignore individual user update errors
-        }
-      }
-    }
-  } catch {
-    // Ignore background sync failures
-  }
-}
-
-async function syncAdminGrant(userId: string, role: 'coordinator' | 'admin'): Promise<void> {
-  if (!authIsRootAdminEmail() || !userId) return;
-  try {
-    const adminRef = doc(db, 'admins', userId);
-    if (role === 'admin') {
-      await setDoc(adminRef, {
-        uid: userId,
-        updatedAt: serverTimestamp(),
-      });
-    } else {
-      await deleteDoc(adminRef);
-    }
-  } catch {
-    // Ignore if caller lacks root-admin grant permission
   }
 }
 
@@ -1516,7 +1297,6 @@ export async function updateUserHospitalAssignment(
     role?: 'coordinator' | 'admin';
     displayName?: string;
     accessStatus?: UserAccessStatus;
-    permissions?: UserClaimPermissions;
   },
 ): Promise<void> {
   try {
@@ -1525,17 +1305,9 @@ export async function updateUserHospitalAssignment(
       updatedAt: serverTimestamp(),
     };
     if (data.role) payload.role = data.role;
-    if (data.accessStatus) {
-      payload.accessStatus = data.accessStatus;
-    } else if (data.role === 'admin') {
-      payload.accessStatus = 'APPROVED';
-    }
-    if (data.permissions) payload.permissions = normalizeUserPermissions(data.permissions);
+    if (data.accessStatus) payload.accessStatus = data.accessStatus;
     if (data.displayName?.trim()) payload.displayName = clip(data.displayName, 120);
     await updateDoc(doc(db, 'users', userId), payload);
-    if (data.role) {
-      await syncAdminGrant(userId, data.role);
-    }
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, `users/${userId}`);
   }
@@ -1547,7 +1319,6 @@ export async function updateUserAccessApproval(
     accessStatus: UserAccessStatus;
     assignedHospital?: string;
     role?: 'coordinator' | 'admin';
-    permissions?: UserClaimPermissions;
   },
 ): Promise<void> {
   try {
@@ -1561,13 +1332,7 @@ export async function updateUserAccessApproval(
     if (data.role) {
       payload.role = data.role;
     }
-    if (data.permissions) {
-      payload.permissions = normalizeUserPermissions(data.permissions);
-    }
     await updateDoc(doc(db, 'users', userId), payload);
-    if (data.role) {
-      await syncAdminGrant(userId, data.role);
-    }
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, `users/${userId}`);
   }
@@ -1584,19 +1349,6 @@ export async function requestUserAccessAgain(userId: string): Promise<void> {
   }
 }
 
-export async function updateUserDisplayName(userId: string, displayName: string): Promise<void> {
-  const cleaned = clip(displayName, 120);
-  if (!cleaned) return;
-  try {
-    await updateDoc(doc(db, 'users', userId), {
-      displayName: cleaned,
-      updatedAt: serverTimestamp(),
-    });
-  } catch {
-    // Best-effort sync if profile doc was not yet created
-  }
-}
-
 export async function createUserAssignment(
   createdBy: string,
   data: {
@@ -1605,7 +1357,6 @@ export async function createUserAssignment(
     phone?: string;
     assignedHospital: string;
     role?: 'coordinator' | 'admin';
-    permissions?: UserClaimPermissions;
   },
 ): Promise<string> {
   const assignmentId = makeId('asg');
@@ -1616,7 +1367,6 @@ export async function createUserAssignment(
       phone: clip(data.phone || '', 40),
       assignedHospital: clip(data.assignedHospital, 160),
       role: data.role === 'admin' ? 'admin' : 'coordinator',
-      permissions: normalizeUserPermissions(data.permissions),
       createdBy,
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
@@ -1635,7 +1385,6 @@ export async function updateUserAssignment(
     phone?: string;
     assignedHospital: string;
     role?: 'coordinator' | 'admin';
-    permissions?: UserClaimPermissions;
   },
 ): Promise<void> {
   try {
@@ -1645,7 +1394,6 @@ export async function updateUserAssignment(
       phone: clip(data.phone || '', 40),
       assignedHospital: clip(data.assignedHospital, 160),
       role: data.role === 'admin' ? 'admin' : 'coordinator',
-      permissions: normalizeUserPermissions(data.permissions),
       updatedAt: serverTimestamp(),
     });
   } catch (error) {
@@ -1671,9 +1419,6 @@ export async function seedSampleClaims(ownerId: string): Promise<void> {
     tpaName: 'Medi Assist TPA',
     diagnosis: 'Acute Calculus Cholecystitis — Laparoscopic Cholecystectomy',
     admissionDate: '2026-12-10',
-    policyHolderName: 'Rajesh Sharma',
-    policyNumber: 'SH-DEL-9920144',
-    memberId: 'MEM-8841201',
     estimatedClaimAmount: 145000,
     treatmentProcedure: 'Laparoscopic Cholecystectomy under GA',
     preAuthRequiredDocs: ['Pre-Auth Request Form', 'Patient KYC / Photo ID', 'Health Insurance Policy Card', 'Diagnostic & Lab Reports'],
@@ -1696,9 +1441,6 @@ export async function seedSampleClaims(ownerId: string): Promise<void> {
     tpaName: 'Vidal Health TPA',
     diagnosis: 'Right Knee Osteoarthritis — Total Knee Replacement',
     admissionDate: '2026-12-08',
-    policyHolderName: 'Anil Deshmukh',
-    policyNumber: 'HE-PUN-4482019',
-    memberId: 'EMP-20419',
     estimatedClaimAmount: 295000,
     treatmentProcedure: 'Unilateral Total Knee Arthroplasty with Cobalt-Chrome Implant',
     preAuthRequiredDocs: ['Pre-Auth Request Form', 'Patient KYC / Photo ID', 'Estimated Cost Sheet', 'Diagnostic & Lab Reports'],
@@ -1732,9 +1474,6 @@ export async function seedSampleClaims(ownerId: string): Promise<void> {
     tpaName: 'Paramount Health Services TPA',
     diagnosis: 'Coronary Artery Disease (TVD) — PTCA with DES',
     admissionDate: '2026-12-02',
-    policyHolderName: 'Mohammed Irfan Ansari',
-    policyNumber: 'ICIL-GGN-7731092',
-    memberId: 'MEM-773109',
     estimatedClaimAmount: 360000,
     treatmentProcedure: 'Coronary Angiography + PTCA with 2 Drug-Eluting Stents',
     preAuthRequiredDocs: ['Pre-Auth Request Form', 'Patient KYC / Photo ID', 'Health Insurance Policy Card', 'Indoor Case Paper / Doctor Notes'],
@@ -1759,12 +1498,6 @@ export async function seedSampleClaims(ownerId: string): Promise<void> {
     advanceToFinalReview: true,
   });
   await approveFinalClaim(c3, ownerId, {
-    totalBillAmount: 348000,
-    discount: 5000,
-    coPay: 5000,
-    deductibles: 2000,
-    otherDeductions: 4000,
-    deductionNotes: 'Hospital MOU discount ₹5,000; 10% policy co-pay cap ₹5,000; Deductible ₹2,000; Non-medical consumables ₹4,000.',
     approvedAmount: 332000,
     approvalDate: '2026-12-07',
     approvalRef: 'PHS-FA-33104',
@@ -1787,9 +1520,6 @@ export async function seedSampleClaims(ownerId: string): Promise<void> {
     tpaName: 'In-House TPA (Direct Insurer)',
     diagnosis: 'Dengue Fever with Thrombocytopenia',
     admissionDate: '2026-11-25',
-    policyHolderName: 'Raghav Krishnan',
-    policyNumber: 'CARE-BLR-5519022',
-    memberId: 'EMP-91044',
     estimatedClaimAmount: 78000,
     treatmentProcedure: 'Medical Management + Platelet Monitoring & IV Hydration',
     preAuthRequiredDocs: ['Pre-Auth Request Form', 'Diagnostic & Lab Reports', 'Indoor Case Paper / Doctor Notes'],
@@ -1814,12 +1544,6 @@ export async function seedSampleClaims(ownerId: string): Promise<void> {
     advanceToFinalReview: true,
   });
   await approveFinalClaim(c4, ownerId, {
-    totalBillAmount: 74200,
-    discount: 1200,
-    coPay: 0,
-    deductibles: 0,
-    otherDeductions: 2000,
-    deductionNotes: 'MOU discount ₹1,200; Non-payable registration & diet charges ₹2,000.',
     approvedAmount: 71000,
     approvalDate: '2026-11-30',
     approvalRef: 'CARE-FA-8891',

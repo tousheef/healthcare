@@ -25,10 +25,6 @@ service cloud.firestore {
       return isSignedIn() && request.auth.token.email_verified == true;
     }
 
-    function isAuthenticatedAccount() {
-      return isSignedIn() && request.auth.token.email is string && request.auth.token.email.size() >= 3;
-    }
-
     function isValidId(id) {
       return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_-]+$');
     }
@@ -37,22 +33,16 @@ service cloud.firestore {
       return isSignedIn() && request.auth.uid == userId;
     }
 
-    function isRootAdmin() {
-      return isVerifiedUser()
-        && request.auth.token.email is string
-        && request.auth.token.email.lower() == 'tousheef@gmail.com';
-    }
-
     function isAdmin() {
-      return isRootAdmin() || (
-        isAuthenticatedAccount() &&
+      return isVerifiedUser() && (
+        request.auth.token.email == 'tousheef@gmail.com' ||
         exists(/databases/$(database)/documents/admins/$(request.auth.uid))
       );
     }
 
     function isApprovedUser() {
       return isAdmin() || (
-        isAuthenticatedAccount() &&
+        isVerifiedUser() &&
         exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
         get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('accessStatus', 'PENDING') == 'APPROVED'
       );
@@ -60,34 +50,15 @@ service cloud.firestore {
 
     function userAssignedHospital() {
       return isSignedIn() && exists(/databases/$(database)/documents/users/$(request.auth.uid))
-        ? (
-            get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('assignedHospital', '') is string
-              ? get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('assignedHospital', '')
-              : ''
-          )
+        ? get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('assignedHospital', '')
         : '';
-    }
-
-    function isAllowedHospitalForUser(hospital) {
-      return !exists(/databases/$(database)/documents/users/$(request.auth.uid))
-        || !(get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('assignedHospital', '') is string)
-        || get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('assignedHospital', '') == ''
-        || get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('assignedHospital', '') == hospital;
-    }
-
-    function userPerm(key, fallback) {
-      return exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
-        ('permissions' in get(/databases/$(database)/documents/users/$(request.auth.uid)).data) &&
-        (key in get(/databases/$(database)/documents/users/$(request.auth.uid)).data.permissions)
-        ? get(/databases/$(database)/documents/users/$(request.auth.uid)).data.permissions[key]
-        : fallback;
     }
 
     function canAccessClaimData(claimData) {
       return isAdmin() || (
         isApprovedUser() && (
           userAssignedHospital() != ''
-            ? (claimData.hospital is string && claimData.hospital == userAssignedHospital())
+            ? claimData.hospital == userAssignedHospital()
             : claimData.ownerId == request.auth.uid
         )
       );
@@ -96,18 +67,9 @@ service cloud.firestore {
     // -------------------------------------------------------------------------
     // Validation Blueprints
     // -------------------------------------------------------------------------
-    function isValidUserPermissions(p) {
-      return p is map
-        && p.keys().hasAll(['canView', 'canUpdate', 'canDelete'])
-        && p.keys().hasOnly(['canView', 'canUpdate', 'canDelete'])
-        && p.canView is bool
-        && p.canUpdate is bool
-        && p.canDelete is bool;
-    }
-
     function isValidUserProfile(data) {
       return data.keys().hasAll(['uid', 'displayName', 'role', 'createdAt', 'updatedAt'])
-        && data.keys().hasOnly(['uid', 'displayName', 'role', 'accessStatus', 'assignedHospital', 'assignmentId', 'permissions', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'displayName', 'role', 'accessStatus', 'assignedHospital', 'assignmentId', 'createdAt', 'updatedAt'])
         && isValidId(data.uid)
         && data.uid == request.auth.uid
         && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 120
@@ -115,7 +77,6 @@ service cloud.firestore {
         && (!('accessStatus' in data) || (data.accessStatus is string && data.accessStatus in ['PENDING', 'APPROVED', 'REJECTED']))
         && (!('assignedHospital' in data) || (data.assignedHospital is string && data.assignedHospital.size() <= 160))
         && (!('assignmentId' in data) || (data.assignmentId is string && data.assignmentId.size() <= 128))
-        && (!('permissions' in data) || isValidUserPermissions(data.permissions))
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
@@ -127,22 +88,6 @@ service cloud.firestore {
         exists(/databases/$(database)/documents/userAssignments/$(inc.assignmentId)) &&
         get(/databases/$(database)/documents/userAssignments/$(inc.assignmentId)).data.email == request.auth.token.email &&
         inc.assignedHospital == get(/databases/$(database)/documents/userAssignments/$(inc.assignmentId)).data.assignedHospital
-      );
-    }
-
-    function hasValidInitialPermissions(inc) {
-      return !('permissions' in inc) || (
-        isValidUserPermissions(inc.permissions) && (
-          (inc.permissions.canView == true && inc.permissions.canUpdate == true && inc.permissions.canDelete == false) ||
-          (
-            'assignmentId' in inc &&
-            isValidId(inc.assignmentId) &&
-            exists(/databases/$(database)/documents/userAssignments/$(inc.assignmentId)) &&
-            get(/databases/$(database)/documents/userAssignments/$(inc.assignmentId)).data.email == request.auth.token.email &&
-            'permissions' in get(/databases/$(database)/documents/userAssignments/$(inc.assignmentId)).data &&
-            inc.permissions == get(/databases/$(database)/documents/userAssignments/$(inc.assignmentId)).data.permissions
-          )
-        )
       );
     }
 
@@ -185,10 +130,7 @@ service cloud.firestore {
     function isValidPreAuthMap(m) {
       return m is map
         && m.keys().hasAll(['estimatedClaimAmount', 'treatmentProcedure', 'requiredDocs', 'notes', 'queryStatus', 'queryNotes', 'resubmitCount', 'approvedAmount', 'approvalDate', 'approvalRef'])
-        && m.keys().hasOnly(['policyHolderName', 'policyNumber', 'memberId', 'estimatedClaimAmount', 'treatmentProcedure', 'requiredDocs', 'notes', 'queryStatus', 'queryNotes', 'resubmitCount', 'approvedAmount', 'approvalDate', 'approvalRef'])
-        && (!('policyHolderName' in m) || (m.policyHolderName is string && m.policyHolderName.size() <= 120))
-        && (!('policyNumber' in m) || (m.policyNumber is string && m.policyNumber.size() <= 80))
-        && (!('memberId' in m) || (m.memberId is string && m.memberId.size() <= 80))
+        && m.keys().hasOnly(['estimatedClaimAmount', 'treatmentProcedure', 'requiredDocs', 'notes', 'queryStatus', 'queryNotes', 'resubmitCount', 'approvedAmount', 'approvalDate', 'approvalRef'])
         && isValidAmount(m.estimatedClaimAmount)
         && m.treatmentProcedure is string && m.treatmentProcedure.size() <= 400
         && m.requiredDocs is list && m.requiredDocs.size() <= 15
@@ -213,15 +155,9 @@ service cloud.firestore {
 
     function isValidFinalApprovalMap(m) {
       return m is map
-        && m.keys().hasOnly(['queryStatus', 'queryNotes', 'resubmitCount', 'totalBillAmount', 'discount', 'coPay', 'deductibles', 'otherDeductions', 'deductionNotes', 'approvedAmount', 'approvalDate', 'approvalRef'])
+        && m.keys().hasOnly(['queryStatus', 'queryNotes', 'resubmitCount', 'approvedAmount', 'approvalDate', 'approvalRef'])
         && isValidQueryStatus(m.queryStatus)
         && m.queryNotes is string && m.queryNotes.size() <= 1000
-        && (!('totalBillAmount' in m) || isValidAmount(m.totalBillAmount))
-        && (!('discount' in m) || isValidAmount(m.discount))
-        && (!('coPay' in m) || isValidAmount(m.coPay))
-        && (!('deductibles' in m) || isValidAmount(m.deductibles))
-        && (!('otherDeductions' in m) || isValidAmount(m.otherDeductions))
-        && (!('deductionNotes' in m) || (m.deductionNotes is string && m.deductionNotes.size() <= 1000))
         && isValidAmount(m.approvedAmount);
     }
 
@@ -329,13 +265,12 @@ service cloud.firestore {
 
     function isValidUserAssignment(data) {
       return data.keys().hasAll(['name', 'email', 'phone', 'assignedHospital', 'role', 'createdBy', 'createdAt', 'updatedAt'])
-        && data.keys().hasOnly(['name', 'email', 'phone', 'assignedHospital', 'role', 'permissions', 'createdBy', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['name', 'email', 'phone', 'assignedHospital', 'role', 'createdBy', 'createdAt', 'updatedAt'])
         && data.name is string && data.name.size() >= 1 && data.name.size() <= 120
         && data.email is string && data.email.size() >= 3 && data.email.size() <= 200
         && data.phone is string && data.phone.size() <= 40
         && data.assignedHospital is string && data.assignedHospital.size() <= 160
         && data.role is string && data.role in ['coordinator', 'admin']
-        && (!('permissions' in data) || isValidUserPermissions(data.permissions))
         && isValidId(data.createdBy)
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
@@ -359,21 +294,15 @@ service cloud.firestore {
     // Collection Rules
     // -------------------------------------------------------------------------
     match /admins/{userId} {
-      allow get: if isValidId(userId) && (isOwner(userId) || isRootAdmin());
-      allow list: if isRootAdmin();
-      allow create, update: if isValidId(userId)
-        && isRootAdmin()
-        && incoming().keys().hasAll(['uid', 'updatedAt'])
-        && incoming().keys().hasOnly(['uid', 'updatedAt'])
-        && incoming().uid == userId
-        && incoming().updatedAt is timestamp;
-      allow delete: if isValidId(userId) && isRootAdmin();
+      allow get: if isValidId(userId) && isOwner(userId);
+      allow list: if false;
+      allow write: if false;
     }
 
     match /users/{userId} {
       allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
       allow list: if isAdmin();
-      allow create: if isAuthenticatedAccount()
+      allow create: if isVerifiedUser()
         && isValidId(userId)
         && isOwner(userId)
         && isValidUserProfile(incoming())
@@ -383,10 +312,9 @@ service cloud.firestore {
             incoming().role == 'coordinator'
             && incoming().get('accessStatus', 'PENDING') == 'PENDING'
             && hasValidPreAssignment(incoming())
-            && hasValidInitialPermissions(incoming())
           )
         );
-      allow update: if isAuthenticatedAccount()
+      allow update: if isVerifiedUser()
         && isValidId(userId)
         && (
           (
@@ -396,8 +324,7 @@ service cloud.firestore {
             incoming().role is string && incoming().role in ['coordinator', 'admin'] &&
             (!('accessStatus' in incoming()) || (incoming().accessStatus is string && incoming().accessStatus in ['PENDING', 'APPROVED', 'REJECTED'])) &&
             (!('assignedHospital' in incoming()) || (incoming().assignedHospital is string && incoming().assignedHospital.size() <= 160)) &&
-            (!('permissions' in incoming()) || isValidUserPermissions(incoming().permissions)) &&
-            incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'role', 'accessStatus', 'assignedHospital', 'assignmentId', 'permissions', 'updatedAt'])
+            incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'role', 'accessStatus', 'assignedHospital', 'assignmentId', 'updatedAt'])
           ) ||
           (
             isOwner(userId) &&
@@ -430,11 +357,11 @@ service cloud.firestore {
       match /private/info {
         allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
         allow list: if false;
-        allow create: if isAuthenticatedAccount()
+        allow create: if isVerifiedUser()
           && isValidId(userId)
           && isOwner(userId)
           && isValidUserPrivateInfo(incoming());
-        allow update: if isAuthenticatedAccount()
+        allow update: if isVerifiedUser()
           && isValidId(userId)
           && (isOwner(userId) || isAdmin())
           && isValidUserPrivateInfo(incoming())
@@ -461,8 +388,8 @@ service cloud.firestore {
     }
 
     match /userAssignments/{assignmentId} {
-      allow get: if isAdmin() || (isAuthenticatedAccount() && isValidId(assignmentId) && existing().email == request.auth.token.email);
-      allow list: if isAdmin() || (isAuthenticatedAccount() && resource.data.email == request.auth.token.email);
+      allow get: if isAdmin() || (isVerifiedUser() && isValidId(assignmentId) && existing().email == request.auth.token.email);
+      allow list: if isAdmin() || (isVerifiedUser() && resource.data.email == request.auth.token.email);
       allow create: if isAdmin()
         && isValidId(assignmentId)
         && isValidUserAssignment(incoming())
@@ -476,19 +403,19 @@ service cloud.firestore {
     }
 
     match /claims/{claimId} {
-      allow get: if isValidId(claimId) && isSignedIn() && (isAdmin() || (userPerm('canView', true) == true && canAccessClaimData(existing())));
-      allow list: if isSignedIn() && (isAdmin() || (userPerm('canView', true) == true && canAccessClaimData(resource.data)));
+      allow get: if isValidId(claimId) && isSignedIn() && canAccessClaimData(existing());
+      allow list: if isSignedIn() && canAccessClaimData(resource.data);
 
-      allow create: if isAuthenticatedAccount()
+      allow create: if isVerifiedUser()
         && isApprovedUser()
         && isValidId(claimId)
         && isValidClaim(incoming())
         && incoming().ownerId == request.auth.uid
         && incoming().status in ['PATIENT_ENTRY', 'PRE_AUTH_PENDING']
         && incoming().currentStage in [1, 2]
-        && (isAdmin() || isAllowedHospitalForUser(incoming().hospital));
+        && (isAdmin() || userAssignedHospital() == '' || incoming().hospital == userAssignedHospital());
 
-      allow update: if isAuthenticatedAccount()
+      allow update: if isVerifiedUser()
         && isValidId(claimId)
         && isValidClaim(incoming())
         && incoming().ownerId == existing().ownerId
@@ -498,69 +425,49 @@ service cloud.firestore {
           isAdmin() ||
           (
             canAccessClaimData(existing())
-            && userPerm('canUpdate', true) == true
             && existing().status != 'CLOSED'
             && isValidClaimUpdateAction(incoming(), existing())
-            && isAllowedHospitalForUser(incoming().hospital)
+            && (userAssignedHospital() == '' || incoming().hospital == userAssignedHospital())
           )
         );
 
-      allow delete: if isValidId(claimId) && isAuthenticatedAccount() && (isAdmin() || (userPerm('canDelete', false) == true && canAccessClaimData(existing())));
+      allow delete: if isValidId(claimId) && isVerifiedUser() && (isAdmin() || (isApprovedUser() && existing().ownerId == request.auth.uid));
 
       match /events/{eventId} {
-        allow get: if isValidId(claimId) && isValidId(eventId) && isSignedIn() && (
-          isAdmin() || (
-            userPerm('canView', true) == true &&
-            canAccessClaimData(get(/databases/$(database)/documents/claims/$(claimId)).data)
-          )
+        allow get: if isValidId(claimId) && isValidId(eventId) && isSignedIn() && canAccessClaimData(
+          get(/databases/$(database)/documents/claims/$(claimId)).data
         );
-        allow list: if isValidId(claimId) && isSignedIn() && (
-          isAdmin() || (
-            userPerm('canView', true) == true &&
-            canAccessClaimData(get(/databases/$(database)/documents/claims/$(claimId)).data)
-          )
+        allow list: if isValidId(claimId) && isSignedIn() && canAccessClaimData(
+          get(/databases/$(database)/documents/claims/$(claimId)).data
         );
-        allow create: if isAuthenticatedAccount()
+        allow create: if isVerifiedUser()
           && isValidId(claimId)
           && isValidId(eventId)
           && exists(/databases/$(database)/documents/claims/$(claimId))
           && canAccessClaimData(get(/databases/$(database)/documents/claims/$(claimId)).data)
           && isValidClaimEvent(incoming(), claimId)
-          && incoming().ownerId == request.auth.uid
-          && (
-            isAdmin() ||
-            incoming().eventType in ['CLAIM_CREATED', 'PRE_AUTH_SUBMITTED'] ||
-            userPerm('canUpdate', true) == true
-          );
+          && incoming().ownerId == request.auth.uid;
         allow update, delete: if isValidId(claimId) && isValidId(eventId) && isAdmin();
       }
 
       match /documents/{docId} {
-        allow get: if isValidId(claimId) && isValidId(docId) && isSignedIn() && (
-          isAdmin() || (
-            userPerm('canView', true) == true &&
-            canAccessClaimData(get(/databases/$(database)/documents/claims/$(claimId)).data)
-          )
+        allow get: if isValidId(claimId) && isValidId(docId) && isSignedIn() && canAccessClaimData(
+          get(/databases/$(database)/documents/claims/$(claimId)).data
         );
-        allow list: if isValidId(claimId) && isSignedIn() && (
-          isAdmin() || (
-            userPerm('canView', true) == true &&
-            canAccessClaimData(get(/databases/$(database)/documents/claims/$(claimId)).data)
-          )
+        allow list: if isValidId(claimId) && isSignedIn() && canAccessClaimData(
+          get(/databases/$(database)/documents/claims/$(claimId)).data
         );
-        allow create: if isAuthenticatedAccount()
+        allow create: if isVerifiedUser()
           && isValidId(claimId)
           && isValidId(docId)
           && exists(/databases/$(database)/documents/claims/$(claimId))
           && canAccessClaimData(get(/databases/$(database)/documents/claims/$(claimId)).data)
-          && (isAdmin() || userPerm('canUpdate', true) == true)
           && isValidClaimDocument(incoming(), claimId)
           && incoming().ownerId == request.auth.uid;
         allow update: if isValidId(claimId) && isValidId(docId) && isAdmin();
-        allow delete: if isAuthenticatedAccount()
+        allow delete: if isVerifiedUser()
           && isValidId(claimId)
           && isValidId(docId)
-          && (isAdmin() || userPerm('canUpdate', true) == true)
           && canAccessClaimData(get(/databases/$(database)/documents/claims/$(claimId)).data);
       }
     }

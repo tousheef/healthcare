@@ -268,16 +268,6 @@ export function FinalApprovalPrintModal({
                   <td className="py-2.5 px-3 bg-slate-50 font-semibold w-1/4">Patient ID / UHID</td>
                   <td className="py-2.5 px-3 font-mono w-1/4">{claim.patientId}</td>
                 </tr>
-                {(claim.policyHolderName || claim.policyNumber || claim.memberId) && (
-                  <tr className="border-b border-slate-200">
-                    <td className="py-2.5 px-3 bg-slate-50 font-semibold">Policy Holder / Policy No.</td>
-                    <td className="py-2.5 px-3 font-mono">
-                      {[claim.policyHolderName, claim.policyNumber].filter(Boolean).join(' · ') || '—'}
-                    </td>
-                    <td className="py-2.5 px-3 bg-slate-50 font-semibold">Employee / Member ID</td>
-                    <td className="py-2.5 px-3 font-mono">{claim.memberId || '—'}</td>
-                  </tr>
-                )}
                 <tr className="border-b border-slate-200">
                   <td className="py-2.5 px-3 bg-slate-50 font-semibold">Admission Date</td>
                   <td className="py-2.5 px-3 font-mono">{claim.admissionDate}</td>
