@@ -2,11 +2,10 @@ import React, { useState } from 'react';
 import {
   createUserWithEmailAndPassword,
   signInWithEmailAndPassword,
-  signInWithPopup,
   updateProfile,
 } from 'firebase/auth';
 import { ArrowRight, Eye, EyeOff, KeyRound, ShieldCheck, UserPlus } from 'lucide-react';
-import { auth, googleProvider } from '../firebase';
+import { auth } from '../firebase';
 import { normalizeAuthIdentifier } from '../lib/authIdentifier';
 import { updateUserDisplayName } from '../lib/claimsService';
 import { WORKFLOW_STAGES } from '../types/claim';
@@ -116,18 +115,6 @@ export function SignInScreen() {
       await signInWithEmailAndPassword(auth, normalized.authEmail, password);
     } catch (err) {
       setError(mapAuthError(err, 'SIGN_IN'));
-      setLoading(false);
-    }
-  }
-
-  async function handleGoogleSignIn() {
-    setLoading(true);
-    setError(null);
-    try {
-      await signInWithPopup(auth, googleProvider);
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Unable to sign in with Google.';
-      setError(msg);
       setLoading(false);
     }
   }
@@ -315,24 +302,7 @@ export function SignInScreen() {
             </button>
           </form>
 
-          <div className="my-4 flex items-center gap-3">
-            <div className="flex-1 h-px bg-slate-200" />
-            <span className="text-[11px] font-medium text-slate-400 uppercase tracking-wider">
-              or
-            </span>
-            <div className="flex-1 h-px bg-slate-200" />
-          </div>
-
-          <button
-            type="button"
-            onClick={handleGoogleSignIn}
-            disabled={loading}
-            className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 text-xs font-semibold text-slate-700 bg-slate-50 hover:bg-slate-100 border border-slate-200 disabled:opacity-60 rounded-lg transition-colors cursor-pointer whitespace-nowrap"
-          >
-            <span>Continue with Google</span>
-          </button>
-
-          <p className="mt-4 text-[11px] text-slate-500 leading-relaxed">
+          <p className="mt-6 text-[11px] text-slate-500 leading-relaxed">
             {mode === 'SIGN_UP'
               ? 'After creating your account, the administrator will review and approve your login access.'
               : 'Every claim update records a timestamped audit entry for TPA query resolution, POD tracking, and UTR settlement verification.'}
