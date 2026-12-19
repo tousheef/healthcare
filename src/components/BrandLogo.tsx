@@ -14,7 +14,7 @@ export function BrandLogo({
   if (variant === 'compact') {
     return (
       <div
-        className={`flex items-center justify-center w-full bg-white hs-keep-white rounded-xl overflow-hidden ${
+        className={`flex items-center justify-center w-full bg-white hs-keep-white rounded-xl overflow-hidden transition-all duration-300 hover:scale-[1.01] hover:shadow-md ring-2 ring-teal-700/10 ${
           inverted ? 'px-2.5 py-2 border border-white/15 shadow-xs' : 'px-1.5 py-1.5'
         } ${className}`}
       >
@@ -29,7 +29,7 @@ export function BrandLogo({
 
   return (
     <div
-      className={`inline-flex items-center bg-white hs-keep-white rounded-xl ${
+      className={`inline-flex items-center bg-white hs-keep-white rounded-xl transition-all duration-300 hover:scale-[1.01] hover:shadow-md ring-2 ring-teal-700/10 ${
         inverted ? 'p-3 border border-white/15 shadow-xs' : 'py-1 pr-2'
       } ${className}`}
     >

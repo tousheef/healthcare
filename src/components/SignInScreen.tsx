@@ -10,6 +10,7 @@ import { normalizeAuthIdentifier } from '../lib/authIdentifier';
 import { updateUserDisplayName } from '../lib/claimsService';
 import { WORKFLOW_STAGES } from '../types/claim';
 import { BrandLogo } from './BrandLogo';
+import { Animated3DBackground } from './Animated3DBackground';
 
 type AuthMode = 'SIGN_IN' | 'SIGN_UP';
 
@@ -120,12 +121,27 @@ export function SignInScreen() {
   }
 
   return (
-    <div className="min-h-screen hs-canvas text-slate-900 flex flex-col justify-center py-10 px-6">
-      <div className="max-w-5xl w-full mx-auto grid grid-cols-1 lg:grid-cols-12 gap-8 items-stretch">
+    <div className="min-h-screen relative overflow-hidden bg-gradient-to-br from-teal-950 via-slate-900 to-cyan-950 text-slate-900 flex flex-col justify-center py-10 px-6">
+      <Animated3DBackground />
+
+      <div className="relative z-10 max-w-5xl w-full mx-auto grid grid-cols-1 lg:grid-cols-12 gap-8 items-stretch">
         <div className="lg:col-span-7 bg-white border border-slate-200 rounded-xl p-8 flex flex-col justify-between">
           <div>
             <div className="mb-5">
               <BrandLogo variant="full" />
+            </div>
+            <div className="flex items-center gap-3 mb-4">
+              <div className="relative flex items-center justify-center w-11 h-11 bg-teal-50 border border-teal-200 rounded-xl shadow-xs">
+                <ShieldCheck className="w-6 h-6 text-teal-700 animate-pulse" />
+                <span className="absolute -top-1 -right-1 flex h-3.5 w-3.5">
+                  <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-teal-400 opacity-75"></span>
+                  <span className="relative inline-flex rounded-full h-3.5 w-3.5 bg-teal-600"></span>
+                </span>
+              </div>
+              <div className="inline-flex items-center gap-1.5 px-3 py-1 bg-teal-50 border border-teal-200 text-teal-800 text-xs font-semibold rounded-full animate-pulse">
+                <span className="w-2 h-2 rounded-full bg-teal-600 animate-ping"></span>
+                Secure TPA Portal · Live Monitoring
+              </div>
             </div>
             <p className="text-xs font-semibold text-teal-700 tracking-wide uppercase mb-2">
               HEALTHCARE SOLUTIONS · Cashless &amp; Reimbursement TPA Desk
@@ -287,18 +303,19 @@ export function SignInScreen() {
             <button
               type="submit"
               disabled={loading}
-              className="w-full inline-flex items-center justify-center gap-2 px-5 py-2.5 text-sm font-semibold text-white bg-teal-700 hover:bg-teal-800 disabled:opacity-60 rounded-lg transition-colors cursor-pointer whitespace-nowrap"
+              className="w-full inline-flex items-center justify-center gap-2 px-5 py-3 text-sm font-semibold text-white bg-gradient-to-r from-teal-700 via-teal-600 to-cyan-700 hover:from-teal-800 hover:to-cyan-800 disabled:opacity-60 rounded-xl shadow-lg shadow-teal-700/25 transition-all duration-300 transform hover:scale-[1.02] hover:shadow-xl hover:shadow-teal-700/40 active:scale-[0.98] relative overflow-hidden group cursor-pointer whitespace-nowrap"
             >
-              <span>
+              <span className="absolute inset-0 w-full h-full bg-white/20 transform -skew-x-12 -translate-x-full group-hover:translate-x-full transition-transform duration-1000"></span>
+              <span className="relative z-10 flex items-center gap-2">
                 {loading
                   ? mode === 'SIGN_UP'
                     ? 'Creating Account...'
                     : 'Signing in...'
                   : mode === 'SIGN_UP'
                     ? 'Sign Up & Request Access'
-                    : 'Sign In with Login ID'}
+                    : 'Sign In'}
+                <ArrowRight className="w-4 h-4 group-hover:translate-x-1 transition-transform" />
               </span>
-              <ArrowRight className="w-4 h-4" />
             </button>
           </form>
 
