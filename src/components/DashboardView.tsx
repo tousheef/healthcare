@@ -170,6 +170,9 @@ export function DashboardView({
   const [dimension, setDimension] = useState<GroupDimension>('HOSPITAL');
   const [hospitalFilter, setHospitalFilter] = useState<string>('ALL');
   const [slaFilter, setSlaFilter] = useState<SlaFilter>('ALL');
+  const [showVerticalSliders, setShowVerticalSliders] = useState<boolean>(false);
+  const [maxAmountFilter, setMaxAmountFilter] = useState<number>(10000000);
+  const [maxDaysFilter, setMaxDaysFilter] = useState<number>(365);
 
   const todayStr = useMemo(() => todayISO(), []);
 
@@ -182,15 +185,21 @@ export function DashboardView({
   );
 
   const scopedClaims = useMemo(() => {
-    if (hospitalFilter === 'ALL') return claims;
-    return claims.filter((c) => c.hospital === hospitalFilter);
-  }, [claims, hospitalFilter]);
+    let list = hospitalFilter === 'ALL' ? claims : claims.filter((c) => c.hospital === hospitalFilter);
+    return list.filter((c) => {
+      const amt = c.finalApprovedAmount || c.finalBillAmount || c.estimatedClaimAmount || 0;
+      return amt <= maxAmountFilter;
+    });
+  }, [claims, hospitalFilter, maxAmountFilter]);
 
   const slaRows = useMemo(() => {
     const list: SlaClaimRow[] = [];
     for (const c of scopedClaims) {
       const row = evaluateSla(c, todayStr);
-      if (row) list.push(row);
+      if (row) {
+        if (row.daysValue !== null && row.daysValue > maxDaysFilter) continue;
+        list.push(row);
+      }
     }
     // Sort overdue first, then pending in window, then paid delayed, then paid on time
     const order: Record<SlaBucket, number> = {
@@ -441,6 +450,17 @@ export function DashboardView({
           )}
           <button
             type="button"
+            onClick={() => setShowVerticalSliders((prev) => !prev)}
+            className={`inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-lg transition-colors cursor-pointer whitespace-nowrap ${
+              showVerticalSliders
+                ? 'bg-teal-700 text-white shadow-md'
+                : 'text-teal-800 bg-teal-50 hover:bg-teal-100 border border-teal-200'
+            }`}
+          >
+            <span>🎚️ Vertical Sliders</span>
+          </button>
+          <button
+            type="button"
             onClick={onOpenPipeline}
             className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-teal-800 bg-teal-50 hover:bg-teal-100 border border-teal-200 rounded-lg transition-colors cursor-pointer whitespace-nowrap"
           >
@@ -449,6 +469,76 @@ export function DashboardView({
           </button>
         </div>
       </div>
+
+      {showVerticalSliders && (
+        <div className="bg-gradient-to-r from-teal-950 via-slate-900 to-indigo-950 text-white rounded-2xl p-6 shadow-xl border border-teal-800/40 space-y-6 animate-fadeIn">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div>
+              <h3 className="text-base font-bold text-teal-200 flex items-center gap-2">
+                <span>🎚️ Interactive Vertical Sliders Filter Panel</span>
+              </h3>
+              <p className="text-xs text-slate-300 mt-0.5">
+                Drag vertical sliders up and down to dynamically filter claims by max amount and SLA days threshold.
+              </p>
+            </div>
+            <button
+              onClick={() => {
+                setMaxAmountFilter(10000000);
+                setMaxDaysFilter(365);
+              }}
+              className="px-3 py-1.5 bg-white/10 hover:bg-white/20 text-xs font-semibold rounded-lg transition text-slate-200 self-start sm:self-auto cursor-pointer"
+            >
+              Reset Filters
+            </button>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-6 pt-2">
+            {/* Slider 1: Max Amount */}
+            <div className="bg-slate-900/80 p-5 rounded-xl border border-slate-700/80 flex items-center gap-6">
+              <div className="h-36 w-12 flex items-center justify-center shrink-0">
+                <input
+                  type="range"
+                  min={10000}
+                  max={10000000}
+                  step={50000}
+                  value={maxAmountFilter}
+                  onChange={(e) => setMaxAmountFilter(Number(e.target.value))}
+                  className="w-32 h-2 cursor-pointer accent-teal-400 transform -rotate-90 origin-center"
+                />
+              </div>
+              <div className="space-y-1.5 min-w-0 flex-1">
+                <div className="text-xs font-semibold text-slate-400 uppercase tracking-wider">Max Claim Amount Filter</div>
+                <div className="text-xl font-bold font-mono text-teal-300 truncate">{formatINR(maxAmountFilter)}</div>
+                <div className="text-[11px] text-slate-400 leading-relaxed">
+                  Showing claims with approved/billed amount ≤ {formatINR(maxAmountFilter)}.
+                </div>
+              </div>
+            </div>
+
+            {/* Slider 2: Max SLA Days */}
+            <div className="bg-slate-900/80 p-5 rounded-xl border border-slate-700/80 flex items-center gap-6">
+              <div className="h-36 w-12 flex items-center justify-center shrink-0">
+                <input
+                  type="range"
+                  min={5}
+                  max={365}
+                  step={5}
+                  value={maxDaysFilter}
+                  onChange={(e) => setMaxDaysFilter(Number(e.target.value))}
+                  className="w-32 h-2 cursor-pointer accent-amber-400 transform -rotate-90 origin-center"
+                />
+              </div>
+              <div className="space-y-1.5 min-w-0 flex-1">
+                <div className="text-xs font-semibold text-slate-400 uppercase tracking-wider">Max SLA Days Filter</div>
+                <div className="text-xl font-bold font-mono text-amber-300 truncate">{maxDaysFilter} Days</div>
+                <div className="text-[11px] text-slate-400 leading-relaxed">
+                  Showing SLA cases where duration/elapsed days ≤ {maxDaysFilter} days.
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Top Executive KPI Strip */}
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">

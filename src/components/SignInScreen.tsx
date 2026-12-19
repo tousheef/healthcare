@@ -4,7 +4,7 @@ import {
   signInWithEmailAndPassword,
   updateProfile,
 } from 'firebase/auth';
-import { ArrowRight, Eye, EyeOff, KeyRound, ShieldCheck, UserPlus } from 'lucide-react';
+import { ArrowRight, Eye, EyeOff, KeyRound, ShieldCheck, UserPlus, X } from 'lucide-react';
 import { auth } from '../firebase';
 import { normalizeAuthIdentifier } from '../lib/authIdentifier';
 import { updateUserDisplayName } from '../lib/claimsService';
@@ -55,6 +55,7 @@ export function SignInScreen() {
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [activePolicy, setActivePolicy] = useState<'privacy' | 'terms' | 'compliance' | null>(null);
 
   function switchMode(nextMode: AuthMode) {
     setMode(nextMode);
@@ -326,6 +327,96 @@ export function SignInScreen() {
           </p>
         </div>
       </div>
+
+      <div className="relative z-10 max-w-5xl w-full mx-auto mt-6 text-center text-xs text-teal-200/80 flex flex-wrap items-center justify-center gap-3">
+        <span>© {new Date().getFullYear()} Healthcare Solutions TPA Portal. All rights reserved.</span>
+        <span>·</span>
+        <button
+          type="button"
+          onClick={() => setActivePolicy('privacy')}
+          className="hover:text-white underline cursor-pointer"
+        >
+          Privacy Policy
+        </button>
+        <span>·</span>
+        <button
+          type="button"
+          onClick={() => setActivePolicy('terms')}
+          className="hover:text-white underline cursor-pointer"
+        >
+          Terms of Service
+        </button>
+        <span>·</span>
+        <button
+          type="button"
+          onClick={() => setActivePolicy('compliance')}
+          className="hover:text-white underline cursor-pointer"
+        >
+          Security &amp; Compliance
+        </button>
+      </div>
+
+      {activePolicy && (
+        <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white border border-slate-200 rounded-2xl max-w-2xl w-full p-6 shadow-2xl space-y-4 max-h-[85vh] overflow-y-auto text-slate-900">
+            <div className="flex items-center justify-between border-b border-slate-200 pb-3">
+              <h3 className="text-base font-bold text-slate-900">
+                {activePolicy === 'privacy' && 'Privacy Policy & Data Protection'}
+                {activePolicy === 'terms' && 'Terms of Service'}
+                {activePolicy === 'compliance' && 'TPA Security & IRDAI Compliance'}
+              </h3>
+              <button
+                type="button"
+                onClick={() => setActivePolicy(null)}
+                className="text-slate-400 hover:text-slate-700 p-1 cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <div className="text-xs text-slate-600 space-y-3 leading-relaxed">
+              {activePolicy === 'privacy' && (
+                <>
+                  <p>
+                    Healthcare Solutions TPA Portal respects and protects patient health information (PHI), UHID records, and insurance policy credentials. All records are securely encrypted in transit and at rest using Firestore enterprise security standards.
+                  </p>
+                  <p>
+                    Data access is strictly role-scoped, ensuring that hospital coordinators only view claims belonging to their assigned facility, while administrators oversee multi-hospital SLA metrics and settlements.
+                  </p>
+                </>
+              )}
+              {activePolicy === 'terms' && (
+                <>
+                  <p>
+                    By accessing this portal, users agree to maintain strict confidentiality of all medical claims, pre-authorization approvals, discharge summaries, and UTR settlement details in accordance with healthcare industry standards.
+                  </p>
+                  <p>
+                    Unauthorized access or distribution of patient records is strictly prohibited and subject to institutional audit trails.
+                  </p>
+                </>
+              )}
+              {activePolicy === 'compliance' && (
+                <>
+                  <p>
+                    This platform adheres to Indian Insurance Regulatory and Development Authority (IRDAI) guidelines and digital health data security practices.
+                  </p>
+                  <p>
+                    Every workflow transition—from Stage 1 Patient Entry to Stage 8 Settlement Reconciliation—creates an immutable timestamped audit trail with user signatures and transaction references.
+                  </p>
+                </>
+              )}
+            </div>
+            <div className="border-t border-slate-200 pt-4 flex justify-end">
+              <button
+                type="button"
+                onClick={() => setActivePolicy(null)}
+                className="px-4 py-2 text-xs font-semibold text-white bg-teal-700 hover:bg-teal-800 rounded-lg cursor-pointer"
+              >
+                Close Policy
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
