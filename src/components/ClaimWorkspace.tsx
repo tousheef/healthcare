@@ -36,6 +36,8 @@ import {
   savePreAuthQueryAction,
   saveSettlement,
   updatePatientEntry,
+  updatePreAuthDecision,
+  markClaimWithdrawn,
 } from '../lib/claimsService';
 import {
   COMMON_INSURERS,
@@ -1344,6 +1346,44 @@ export function ClaimWorkspace({
                         onClick={() =>
                           runAction(
                             () =>
+                              updatePreAuthDecision(
+                                claim.id,
+                                currentUserId,
+                                'CASHLESS_WITHDRAWN',
+                                preAuthQueryNotes,
+                              ),
+                            'Pre-Auth marked as Cashless Withdrawn.',
+                          )
+                        }
+                        className="px-3 py-2 text-xs font-semibold text-amber-800 bg-amber-50 hover:bg-amber-100 border border-amber-200 disabled:opacity-60 rounded-lg transition-colors cursor-pointer whitespace-nowrap"
+                      >
+                        Cashless Withdrawn
+                      </button>
+                      <button
+                        type="button"
+                        disabled={saving || !preAuthQueryNotes.trim()}
+                        onClick={() =>
+                          runAction(
+                            () =>
+                              updatePreAuthDecision(
+                                claim.id,
+                                currentUserId,
+                                'DENIED',
+                                preAuthQueryNotes,
+                              ),
+                            'Pre-Auth marked as Denied (Claim closed).',
+                          )
+                        }
+                        className="px-3 py-2 text-xs font-semibold text-red-800 bg-red-50 hover:bg-red-100 border border-red-200 disabled:opacity-60 rounded-lg transition-colors cursor-pointer whitespace-nowrap"
+                      >
+                        Pre-Auth Denied
+                      </button>
+                      <button
+                        type="button"
+                        disabled={saving || !preAuthQueryNotes.trim()}
+                        onClick={() =>
+                          runAction(
+                            () =>
                               savePreAuthQueryAction(claim.id, currentUserId, {
                                 action: 'RAISE_QUERY',
                                 queryNotes: preAuthQueryNotes,
@@ -1658,6 +1698,19 @@ export function ClaimWorkspace({
 
               {!isLocked && (
                 <div className="flex flex-wrap justify-end gap-3 pt-4 border-t border-slate-200">
+                  <button
+                    type="button"
+                    disabled={saving}
+                    onClick={() =>
+                      runAction(
+                        () => markClaimWithdrawn(claim.id, currentUserId, 4, 'Cashless Withdrawn at Stage 4 (Discharge & Billing)'),
+                        'Claim marked as Cashless Withdrawn.',
+                      )
+                    }
+                    className="px-3 py-2 text-xs font-semibold text-amber-800 bg-amber-50 hover:bg-amber-100 border border-amber-200 rounded-lg transition-colors cursor-pointer whitespace-nowrap"
+                  >
+                    Cashless Withdrawn
+                  </button>
                   <button
                     type="button"
                     disabled={saving}
@@ -2150,6 +2203,19 @@ export function ClaimWorkspace({
                           <div className="flex flex-wrap justify-end gap-3">
                             <button
                               type="button"
+                              disabled={saving}
+                              onClick={() =>
+                                runAction(
+                                  () => markClaimWithdrawn(claim.id, currentUserId, 5, 'Cashless Withdrawn at Stage 5 (Final Approval Review)'),
+                                  'Claim marked as Cashless Withdrawn.',
+                                )
+                              }
+                              className="px-3 py-2 text-xs font-semibold text-amber-800 bg-amber-50 hover:bg-amber-100 border border-amber-200 rounded-lg transition-colors cursor-pointer whitespace-nowrap"
+                            >
+                              Cashless Withdrawn
+                            </button>
+                            <button
+                              type="button"
                               disabled={saving || Number(finalApprovedAmount) <= 0}
                               onClick={() =>
                                 runAction(
@@ -2429,6 +2495,19 @@ export function ClaimWorkspace({
                         Print Courier Packing Slip
                       </button>
                       <div className="flex flex-wrap justify-end gap-3">
+                        <button
+                          type="button"
+                          disabled={saving}
+                          onClick={() =>
+                            runAction(
+                              () => markClaimWithdrawn(claim.id, currentUserId, 6, 'Cashless Withdrawn at Stage 6 (Document Dispatch)'),
+                              'Claim marked as Cashless Withdrawn.',
+                            )
+                          }
+                          className="px-3 py-2 text-xs font-semibold text-amber-800 bg-amber-50 hover:bg-amber-100 border border-amber-200 rounded-lg transition-colors cursor-pointer whitespace-nowrap"
+                        >
+                          Cashless Withdrawn
+                        </button>
                         <button
                           type="button"
                           disabled={saving || !courierPodNo.trim() || !courierName.trim()}

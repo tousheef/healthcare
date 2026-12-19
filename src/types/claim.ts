@@ -12,9 +12,11 @@ export type ClaimStatus =
   | 'DOCS_DISPATCHED_PORTAL'
   | 'DOCS_DISPATCHED_COURIER'
   | 'SETTLEMENT_PENDING'
+  | 'CASHLESS_WITHDRAWN'
+  | 'DENIED'
   | 'CLOSED';
 
-export type QueryStatus = 'NONE' | 'QUERY_RAISED' | 'RESUBMITTED' | 'APPROVED';
+export type QueryStatus = 'NONE' | 'QUERY_RAISED' | 'RESUBMITTED' | 'APPROVED' | 'CASHLESS_WITHDRAWN' | 'DENIED';
 export type PortalQueryStatus = 'NONE' | 'UPLOADED' | 'RESUBMIT_NEEDED' | 'RESOLVED';
 export type DispatchMode = 'NONE' | 'PORTAL' | 'COURIER';
 
@@ -46,6 +48,7 @@ export interface ClaimRecord {
   patientId: string;
   patientName: string;
   hospital: string;
+  attendingDoctor: string;
   insuranceCompany: string;
   tpaName: string;
   diagnosis: string;
@@ -155,7 +158,7 @@ export interface ClaimDocumentRecord {
   createdAt?: Timestamp | null;
 }
 
-export type MasterCategory = 'INSURANCE' | 'TPA' | 'HOSPITAL' | 'DIAGNOSIS' | 'DOCTOR';
+export type MasterCategory = 'INSURANCE' | 'TPA' | 'HOSPITAL' | 'DIAGNOSIS' | 'DOCTOR' | 'TREATMENT';
 
 export interface MasterItem {
   id: string;
@@ -168,6 +171,7 @@ export interface MasterItem {
   email: string;
   mappedInsurers?: string[];
   mappedTpas?: string[];
+  mappedDiagnosis?: string[];
   createdBy: string;
   createdAt?: Timestamp | null;
   updatedAt?: Timestamp | null;
@@ -241,6 +245,8 @@ export const STATUS_META: Record<
   DOCS_DISPATCHED_PORTAL: { label: 'Sent By Portal', tone: 'sky', stage: 6 },
   DOCS_DISPATCHED_COURIER: { label: 'Sent By Courier', tone: 'sky', stage: 6 },
   SETTLEMENT_PENDING: { label: 'Settlement Pending', tone: 'amber', stage: 7 },
+  CASHLESS_WITHDRAWN: { label: 'Cashless Withdrawn', tone: 'amber', stage: 3 },
+  DENIED: { label: 'Pre-Auth Denied', tone: 'crimson', stage: 3 },
   CLOSED: { label: 'Settled / Closed', tone: 'emerald', stage: 8 },
 };
 

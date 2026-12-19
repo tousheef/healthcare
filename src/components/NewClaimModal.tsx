@@ -33,6 +33,7 @@ export function NewClaimModal({
   const [patientId, setPatientId] = useState('');
   const [patientName, setPatientName] = useState('');
   const [hospital, setHospital] = useState(() => (isHospitalLocked ? (assignedHospital || '').trim() : ''));
+  const [attendingDoctor, setAttendingDoctor] = useState('');
   const [insuranceCompany, setInsuranceCompany] = useState('');
   const [tpaName, setTpaName] = useState('');
   const [diagnosis, setDiagnosis] = useState('');
@@ -96,6 +97,25 @@ export function NewClaimModal({
     [masters],
   );
 
+  const doctorOptions = useMemo(
+    () => Array.from(new Set(masters.filter((m) => m.category === 'DOCTOR').map((m) => m.name))),
+    [masters],
+  );
+
+  const treatmentOptions = useMemo(() => {
+    const treatments = masters.filter((m) => m.category === 'TREATMENT');
+    if (!diagnosis.trim()) {
+      return Array.from(new Set(treatments.map((t) => t.name)));
+    }
+    const matched = treatments.filter(
+      (t) => t.mappedDiagnosis && t.mappedDiagnosis.includes(diagnosis.trim()),
+    );
+    if (matched.length > 0) {
+      return matched.map((t) => t.name);
+    }
+    return Array.from(new Set(treatments.map((t) => t.name)));
+  }, [masters, diagnosis]);
+
   function handleHospitalChange(nextHospital: string) {
     if (isHospitalLocked) return;
     setHospital(nextHospital);
@@ -154,6 +174,7 @@ export function NewClaimModal({
         patientId,
         patientName,
         hospital: effectiveHospital,
+        attendingDoctor,
         insuranceCompany,
         tpaName,
         diagnosis,
@@ -290,6 +311,26 @@ export function NewClaimModal({
                     Your account is scoped to {assignedHospital}.
                   </p>
                 )}
+              </div>
+
+              <div className="sm:col-span-2">
+                <label className="block text-xs font-medium text-slate-700 mb-1">
+                  Attending Doctor / Consultant
+                </label>
+                <input
+                  type="text"
+                  list="doctors-datalist"
+                  placeholder="Select from Master or type doctor name"
+                  value={attendingDoctor}
+                  onChange={(e) => setAttendingDoctor(e.target.value)}
+                  maxLength={120}
+                  className="w-full px-3 py-2 text-sm bg-white border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-700/20 focus:border-teal-700"
+                />
+                <datalist id="doctors-datalist">
+                  {doctorOptions.map((doc) => (
+                    <option key={doc} value={doc} />
+                  ))}
+                </datalist>
               </div>
 
               <div>
@@ -481,16 +522,22 @@ export function NewClaimModal({
                   </div>
                   <div>
                     <label className="block text-xs font-medium text-slate-700 mb-1">
-                      Treatment / Procedure *
+                      Treatment / Procedure * {diagnosis.trim() ? `(Filtered for ${diagnosis})` : ''}
                     </label>
                     <input
                       type="text"
-                      placeholder="e.g. Laparoscopic Cholecystectomy"
+                      list="treatments-datalist"
+                      placeholder="Select from Master or type procedure"
                       value={treatmentProcedure}
                       onChange={(e) => setTreatmentProcedure(e.target.value)}
                       maxLength={FIELD_LIMITS.treatmentProcedure}
                       className="w-full px-3 py-2 text-sm bg-white border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-700/20 focus:border-teal-700"
                     />
+                    <datalist id="treatments-datalist">
+                      {treatmentOptions.map((tr) => (
+                        <option key={tr} value={tr} />
+                      ))}
+                    </datalist>
                   </div>
                 </div>
 

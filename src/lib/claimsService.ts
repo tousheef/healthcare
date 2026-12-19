@@ -234,6 +234,7 @@ export function fromFirestoreClaim(id: string, raw: Record<string, unknown>): Cl
     patientId: d.patientId || '',
     patientName: d.patientName || '',
     hospital: d.hospital || '',
+    attendingDoctor: d.attendingDoctor || '',
     insuranceCompany: d.insuranceCompany || '',
     tpaName: d.tpaName || '',
     diagnosis: d.diagnosis || '',
@@ -425,6 +426,7 @@ export interface NewClaimInput {
   patientId: string;
   patientName: string;
   hospital: string;
+  attendingDoctor?: string;
   insuranceCompany: string;
   tpaName: string;
   diagnosis: string;
@@ -457,6 +459,7 @@ export async function createClaim(ownerId: string, input: NewClaimInput): Promis
     patientId: clip(input.patientId, FIELD_LIMITS.patientId),
     patientName: clip(input.patientName, FIELD_LIMITS.patientName),
     hospital: clip(input.hospital, FIELD_LIMITS.hospital),
+    attendingDoctor: clip(input.attendingDoctor || '', FIELD_LIMITS.patientName),
     insuranceCompany: clip(input.insuranceCompany, FIELD_LIMITS.insuranceCompany),
     tpaName: clip(input.tpaName, FIELD_LIMITS.tpaName),
     diagnosis: clip(input.diagnosis, FIELD_LIMITS.diagnosis),
@@ -828,6 +831,57 @@ export async function approvePreAuth(
       summary: `Pre-Auth approved by TPA for ₹${clampAmount(data.approvedAmount).toLocaleString('en-IN')}.`,
       referenceNo: data.approvalRef,
       amount: data.approvedAmount,
+    },
+  );
+}
+
+export async function updatePreAuthDecision(
+  claimId: string,
+  ownerId: string,
+  decision: 'CASHLESS_WITHDRAWN' | 'DENIED',
+  notes: string,
+) {
+  const prev = await getClaimSubMap(claimId, 'preAuth');
+  const label = decision === 'CASHLESS_WITHDRAWN' ? 'Cashless Withdrawn' : 'Pre-Auth Denied';
+  await commitStageUpdate(
+    claimId,
+    ownerId,
+    {
+      currentStage: 3,
+      status: decision,
+      preAuth: {
+        ...prev,
+        queryStatus: decision,
+        queryNotes: clip(notes, FIELD_LIMITS.notes),
+      },
+    },
+    {
+      stage: 3,
+      eventType: 'NOTE_ADDED',
+      summary: `Pre-Auth status updated to ${label}: ${clip(notes, 200)}`,
+      referenceNo: '',
+    },
+  );
+}
+
+export async function markClaimWithdrawn(
+  claimId: string,
+  ownerId: string,
+  stage: number,
+  notes: string,
+) {
+  await commitStageUpdate(
+    claimId,
+    ownerId,
+    {
+      currentStage: stage,
+      status: 'CASHLESS_WITHDRAWN',
+    },
+    {
+      stage,
+      eventType: 'NOTE_ADDED',
+      summary: `Claim marked as Cashless Withdrawn at Stage ${stage}: ${clip(notes, 200)}`,
+      referenceNo: '',
     },
   );
 }

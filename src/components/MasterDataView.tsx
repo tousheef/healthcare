@@ -99,6 +99,15 @@ const CATEGORIES: Array<{
     icon: Stethoscope,
   },
   {
+    id: 'TREATMENT',
+    label: 'Treatment & Procedure',
+    singular: 'Treatment / Procedure',
+    roleHint: 'Mapped to Primary Diagnosis for auto-suggestions in Pre-Auth & Claim Entry',
+    codeLabel: 'CPT / Procedure Code',
+    codePlaceholder: 'e.g. CPT-47562',
+    icon: Stethoscope,
+  },
+  {
     id: 'DIAGNOSIS',
     label: 'Primary Diagnosis',
     singular: 'Primary Diagnosis',
@@ -132,6 +141,21 @@ export function MasterDataView({
   const [email, setEmail] = useState('');
   const [mappedInsurers, setMappedInsurers] = useState<string[]>([]);
   const [mappedTpas, setMappedTpas] = useState<string[]>([]);
+  const [mappedDiagnosis, setMappedDiagnosis] = useState<string[]>([]);
+
+  const diagnosisMasterNames = useMemo(
+    () =>
+      Array.from(
+        new Set(masters.filter((m) => m.category === 'DIAGNOSIS').map((m) => m.name)),
+      ).sort((a, b) => a.localeCompare(b)),
+    [masters],
+  );
+
+  function toggleMappedDiagnosis(diag: string) {
+    setMappedDiagnosis((prev) =>
+      prev.includes(diag) ? prev.filter((d) => d !== diag) : [...prev, diag],
+    );
+  }
 
   // User assignment state
   const [registeredUsers, setRegisteredUsers] = useState<UserProfile[]>([]);
@@ -247,6 +271,7 @@ export function MasterDataView({
       HOSPITAL: 0,
       DOCTOR: 0,
       DIAGNOSIS: 0,
+      TREATMENT: 0,
     };
     for (const m of masters) {
       if (map[m.category] !== undefined) map[m.category] += 1;
@@ -388,6 +413,7 @@ export function MasterDataView({
     setEmail('');
     setMappedInsurers([]);
     setMappedTpas([]);
+    setMappedDiagnosis([]);
   }
 
   function startEditMaster(item: MasterItem) {
@@ -400,6 +426,7 @@ export function MasterDataView({
     setEmail(item.email || '');
     setMappedInsurers(item.mappedInsurers || []);
     setMappedTpas(item.mappedTpas || []);
+    setMappedDiagnosis(item.mappedDiagnosis || []);
     setFeedback(null);
   }
 
@@ -451,6 +478,7 @@ export function MasterDataView({
         email,
         mappedInsurers: activeCategory === 'HOSPITAL' ? mappedInsurers : [],
         mappedTpas: activeCategory === 'HOSPITAL' ? mappedTpas : [],
+        mappedDiagnosis: activeCategory === 'TREATMENT' ? mappedDiagnosis : [],
       };
       if (editingMasterId) {
         await updateMasterItem(editingMasterId, activeCategory, payload);
@@ -1693,6 +1721,43 @@ export function MasterDataView({
                     </div>
                     <p className="text-[11px] text-slate-500">
                       Mapped insurers &amp; TPAs restrict dropdown options during claim entry for this hospital. Leave unchecked to allow all.
+                    </p>
+                  </div>
+                )}
+
+                {activeCategory === 'TREATMENT' && (
+                  <div className="pt-2 border-t border-slate-200 space-y-3">
+                    <div>
+                      <div className="flex items-center justify-between mb-1.5">
+                        <label className="text-xs font-medium text-slate-700">
+                          Mapped Primary Diagnoses ({mappedDiagnosis.length} mapped)
+                        </label>
+                      </div>
+                      {diagnosisMasterNames.length === 0 ? (
+                        <div className="text-[11px] text-slate-500 bg-slate-50 border border-slate-200 rounded-lg p-2.5">
+                          Add Primary Diagnoses first to map this treatment/procedure.
+                        </div>
+                      ) : (
+                        <div className="max-h-40 overflow-y-auto border border-slate-200 rounded-lg p-2.5 space-y-1.5 bg-slate-50/50">
+                          {diagnosisMasterNames.map((diag) => (
+                            <label
+                              key={diag}
+                              className="flex items-center gap-2 text-xs text-slate-700 cursor-pointer"
+                            >
+                              <input
+                                type="checkbox"
+                                checked={mappedDiagnosis.includes(diag)}
+                                onChange={() => toggleMappedDiagnosis(diag)}
+                                className="rounded border-slate-300 text-teal-700 focus:ring-teal-700"
+                              />
+                              <span className="truncate">{diag}</span>
+                            </label>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                    <p className="text-[11px] text-slate-500">
+                      Linking treatments to diagnoses auto-filters procedure suggestions when logging claims. Leave unchecked to show globally.
                     </p>
                   </div>
                 )}

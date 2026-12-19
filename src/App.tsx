@@ -431,7 +431,19 @@ function PortalShell() {
 
   // Metrics
   const metrics = useMemo(() => {
-    const active = claims.filter((c) => c.status !== 'CLOSED');
+    const withdrawnAndDenied = claims.filter(
+      (c) =>
+        c.status === 'CASHLESS_WITHDRAWN' ||
+        c.status === 'DENIED' ||
+        c.preAuthQueryStatus === 'CASHLESS_WITHDRAWN' ||
+        c.preAuthQueryStatus === 'DENIED',
+    );
+    const active = claims.filter(
+      (c) =>
+        c.status !== 'CLOSED' &&
+        c.status !== 'CASHLESS_WITHDRAWN' &&
+        c.status !== 'DENIED',
+    );
     const queries = claims.filter(
       (c) =>
         c.status === 'PRE_AUTH_QUERY' ||
@@ -471,6 +483,7 @@ function PortalShell() {
       outstandingTotal,
       closedCount: closed.length,
       settledTotal,
+      withdrawnAndDeniedCount: withdrawnAndDenied.length,
     };
   }, [claims]);
 
@@ -648,13 +661,13 @@ function PortalShell() {
                   }`}
                 >
                   {active && (
-                    <span className="absolute left-0 top-1.5 bottom-1.5 w-1 bg-teal-400 rounded-r animate-pulse" />
+                    <span className="absolute left-0 top-1.5 bottom-1.5 w-1 bg-teal-600 rounded-r" />
                   )}
                   <span className="flex items-center gap-2.5 truncate">
                     <Icon
                       className={`w-4 h-4 shrink-0 ${
                         active
-                          ? 'text-[var(--hs-sidebar-active-text)] animate-bounce'
+                          ? 'text-[var(--hs-sidebar-active-text)]'
                           : 'text-[var(--hs-sidebar-muted)]'
                       }`}
                     />
@@ -857,8 +870,8 @@ function PortalShell() {
             />
           ) : (
             <>
-              {/* 4-Column KPI Row */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+              {/* 5-Column KPI Row */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-5 gap-4">
                 <div className="bg-white border border-slate-200 rounded-xl p-5">
                   <div className="text-xs font-medium text-slate-500">
                     Active Claims in Pipeline
@@ -897,6 +910,20 @@ function PortalShell() {
                     </span>
                     <span className="text-xs font-mono tabular-nums text-slate-600">
                       {formatINR(metrics.outstandingTotal)} due
+                    </span>
+                  </div>
+                </div>
+
+                <div className="bg-white border border-slate-200 rounded-xl p-5">
+                  <div className="text-xs font-medium text-slate-500">
+                    Withdrawn & Denied Cases
+                  </div>
+                  <div className="mt-2 flex items-baseline justify-between gap-2">
+                    <span className="text-2xl font-bold font-mono tabular-nums text-orange-700">
+                      {metrics.withdrawnAndDeniedCount}
+                    </span>
+                    <span className="text-xs text-slate-600">
+                      Closed / Withdrawn
                     </span>
                   </div>
                 </div>

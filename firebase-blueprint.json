@@ -131,7 +131,7 @@
       "properties": {
         "category": {
           "type": "string",
-          "enum": ["INSURANCE", "TPA", "HOSPITAL", "DIAGNOSIS", "DOCTOR"]
+          "enum": ["INSURANCE", "TPA", "HOSPITAL", "DIAGNOSIS", "DOCTOR", "TREATMENT"]
         },
         "name": { "type": "string", "minLength": 1, "maxLength": 160 },
         "code": { "type": "string", "maxLength": 64 },
