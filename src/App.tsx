@@ -10,6 +10,9 @@ import {
 } from 'firebase/firestore';
 import {
   AlertCircle,
+  ArrowDown,
+  ArrowUp,
+  ArrowUpDown,
   BarChart3,
   Clock,
   Database,
@@ -117,6 +120,19 @@ function PortalShell() {
 
   const [searchTerm, setSearchTerm] = useState('');
   const [stageFilter, setStageFilter] = useState<'ALL' | 'QUERY' | number>('ALL');
+  const [sortColumn, setSortColumn] = useState<ClaimColumnId | null>(null);
+  const [sortDirection, setSortDirection] = useState<'asc' | 'desc'>('asc');
+  const [doaStartDate, setDoaStartDate] = useState('');
+  const [doaEndDate, setDoaEndDate] = useState('');
+
+  function handleHeaderSort(colId: ClaimColumnId) {
+    if (sortColumn === colId) {
+      setSortDirection((prev) => (prev === 'asc' ? 'desc' : 'asc'));
+    } else {
+      setSortColumn(colId);
+      setSortDirection('asc');
+    }
+  }
   const [themeId, setThemeId] = useState<ThemeId>(() => loadStoredTheme());
   const [columnPrefs, setColumnPrefs] = useState<StoredColumnPrefs>(() =>
     loadStoredColumnPrefs(),
@@ -487,10 +503,10 @@ function PortalShell() {
     };
   }, [claims]);
 
-  // Filtered rows based on active view + search + stage filter
+  // Filtered rows based on active view + search + stage filter + DOA date range + sorting
   const filteredClaims = useMemo(() => {
     const q = searchTerm.trim().toLowerCase();
-    return claims.filter((c) => {
+    const result = claims.filter((c) => {
       if (activeView === 'queries') {
         const isQuery =
           c.status === 'PRE_AUTH_QUERY' ||
@@ -510,6 +526,9 @@ function PortalShell() {
       } else if (typeof stageFilter === 'number') {
         if (c.currentStage !== stageFilter) return false;
       }
+
+      if (doaStartDate && c.admissionDate && c.admissionDate < doaStartDate) return false;
+      if (doaEndDate && c.admissionDate && c.admissionDate > doaEndDate) return false;
 
       if (!q) return true;
       const haystack = [
@@ -531,7 +550,26 @@ function PortalShell() {
         .toLowerCase();
       return haystack.includes(q);
     });
-  }, [claims, activeView, stageFilter, searchTerm]);
+
+    if (sortColumn) {
+      const colDef = activeColumns.find((col) => col.id === sortColumn);
+      if (colDef) {
+        result.sort((a, b) => {
+          const valA = colDef.getCsvValue(a);
+          const valB = colDef.getCsvValue(b);
+          if (typeof valA === 'number' && typeof valB === 'number') {
+            return sortDirection === 'asc' ? valA - valB : valB - valA;
+          }
+          const strA = String(valA ?? '').toLowerCase();
+          const strB = String(valB ?? '').toLowerCase();
+          const cmp = strA.localeCompare(strB);
+          return sortDirection === 'asc' ? cmp : -cmp;
+        });
+      }
+    }
+
+    return result;
+  }, [claims, activeView, stageFilter, searchTerm, doaStartDate, doaEndDate, sortColumn, sortDirection, activeColumns]);
 
   if (!authReady || (user && !profileReady)) {
     return (
@@ -760,27 +798,7 @@ function PortalShell() {
 
         {/* Main Viewport */}
         <main className="flex-1 p-6 max-w-[1440px] w-full mx-auto space-y-6">
-          {isAdmin && pendingUsersCount > 0 && (
-            <div className="bg-amber-50 border border-amber-200 rounded-xl px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-xs text-amber-900">
-              <div className="flex items-center gap-2 font-medium">
-                <Clock className="w-4 h-4 text-amber-700 shrink-0" />
-                <span>
-                  {pendingUsersCount} user login {pendingUsersCount === 1 ? 'request is' : 'requests are'} waiting for your approval.
-                </span>
-              </div>
-              <button
-                type="button"
-                onClick={() => {
-                  setSelectedClaimId(null);
-                  setActiveView('masters');
-                  setFocusUsersTrigger((n) => n + 1);
-                }}
-                className="px-3 py-1.5 text-xs font-semibold text-white bg-teal-700 hover:bg-teal-800 rounded-lg transition-colors cursor-pointer whitespace-nowrap"
-              >
-                Review Requests
-              </button>
-            </div>
-          )}
+
 
           {actionError && (
             <div className="bg-red-50 border border-red-200 rounded-xl px-4 py-3 flex items-center justify-between gap-4 text-xs text-red-800">
@@ -973,7 +991,35 @@ function PortalShell() {
                   </div>
 
                   <div className="flex-1 flex flex-wrap items-center justify-end gap-2 min-w-0">
-                    <div className="relative flex-1 min-w-[240px] max-w-2xl">
+                    <div className="flex items-center gap-1.5 text-xs text-slate-600 bg-slate-50 border border-slate-200 rounded-lg px-2.5 py-1">
+                      <span className="font-medium text-slate-700">DOA Range:</span>
+                      <input
+                        type="date"
+                        value={doaStartDate}
+                        onChange={(e) => setDoaStartDate(e.target.value)}
+                        className="bg-white px-2 py-0.5 text-xs border border-slate-200 rounded focus:outline-none focus:ring-1 focus:ring-teal-700"
+                        title="From Admission Date (DOA)"
+                      />
+                      <span>to</span>
+                      <input
+                        type="date"
+                        value={doaEndDate}
+                        onChange={(e) => setDoaEndDate(e.target.value)}
+                        className="bg-white px-2 py-0.5 text-xs border border-slate-200 rounded focus:outline-none focus:ring-1 focus:ring-teal-700"
+                        title="To Admission Date (DOA)"
+                      />
+                      {(doaStartDate || doaEndDate) && (
+                        <button
+                          type="button"
+                          onClick={() => { setDoaStartDate(''); setDoaEndDate(''); }}
+                          className="text-slate-400 hover:text-slate-700 p-0.5 ml-0.5 cursor-pointer"
+                          title="Clear date filter"
+                        >
+                          <X className="w-3 h-3" />
+                        </button>
+                      )}
+                    </div>
+                    <div className="relative flex-1 min-w-[220px] max-w-xl">
                       <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
                       <input
                         type="text"
@@ -1023,7 +1069,7 @@ function PortalShell() {
                     <p className="text-xs text-slate-500 leading-relaxed mb-5">
                       {claims.length === 0
                         ? 'Start by logging a new Patient & Claim Entry, or load sample Indian hospital TPA claims across pre-auth, billing, courier dispatch, and settlement stages.'
-                        : 'Adjust your search query or stage filter to view claims.'}
+                        : 'Adjust your search query or stage/date filter to view claims.'}
                     </p>
                     <div className="flex flex-wrap items-center justify-center gap-3">
                       <button
@@ -1046,18 +1092,30 @@ function PortalShell() {
                     </div>
                   </div>
                 ) : (
-                  <div className="overflow-x-auto">
+                  <div className="max-h-[580px] overflow-y-auto overflow-x-auto [&::-webkit-scrollbar]:w-2 [&::-webkit-scrollbar]:h-2 [&::-webkit-scrollbar-track]:bg-slate-100 [&::-webkit-scrollbar-thumb]:bg-slate-300 [&::-webkit-scrollbar-thumb]:rounded-full hover:[&::-webkit-scrollbar-thumb]:bg-slate-400">
                     <table className="w-full text-left border-collapse">
                       <thead>
-                        <tr className="border-b border-slate-200 bg-slate-50/70 text-[11px] font-semibold text-slate-500">
+                        <tr className="sticky top-0 z-10 bg-slate-50 border-b border-slate-200 text-[11px] font-semibold text-slate-500 shadow-xs">
                           {activeColumns.map((col) => (
                             <th
                               key={col.id}
-                              className={`py-2.5 px-4 whitespace-nowrap ${
+                              onClick={() => handleHeaderSort(col.id)}
+                              className={`py-2.5 px-4 whitespace-nowrap cursor-pointer select-none hover:bg-slate-100 transition-colors group ${
                                 col.align === 'right' ? 'text-right' : ''
                               }`}
                             >
-                              {col.label}
+                              <div className={`inline-flex items-center gap-1.5 ${col.align === 'right' ? 'justify-end w-full' : ''}`}>
+                                <span>{col.label}</span>
+                                {sortColumn === col.id ? (
+                                  sortDirection === 'asc' ? (
+                                    <ArrowUp className="w-3 h-3 text-teal-700 shrink-0" />
+                                  ) : (
+                                    <ArrowDown className="w-3 h-3 text-teal-700 shrink-0" />
+                                  )
+                                ) : (
+                                  <ArrowUpDown className="w-3 h-3 text-slate-300 opacity-0 group-hover:opacity-100 transition-opacity shrink-0" />
+                                )}
+                              </div>
                             </th>
                           ))}
                         </tr>
