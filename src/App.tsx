@@ -902,7 +902,7 @@ function PortalShell() {
 
                 <div className="bg-white border border-slate-200 rounded-xl p-5">
                   <div className="text-xs font-medium text-slate-500">
-                    Dispatch & Settlement Queue
+                    Dispatch & Settlement Pending
                   </div>
                   <div className="mt-2 flex items-baseline justify-between gap-2">
                     <span className="text-2xl font-bold font-mono tabular-nums text-amber-700">

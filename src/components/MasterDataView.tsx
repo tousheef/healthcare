@@ -21,6 +21,7 @@ import {
   deleteMasterItem,
   deleteUserAssignment,
   fetchAdminUsersWithEmails,
+  importOldClaim,
   normalizeUserPermissions,
   seedDefaultMasters,
   updateMasterItem,
@@ -51,7 +52,7 @@ interface MasterDataViewProps {
   focusUsersTrigger?: number;
 }
 
-type MasterTab = MasterCategory | 'USERS';
+type MasterTab = MasterCategory | 'USERS' | 'OLD_CLAIMS';
 
 const CATEGORIES: Array<{
   id: MasterCategory;
@@ -181,7 +182,8 @@ export function MasterDataView({
   const [seeding, setSeeding] = useState(false);
   const [feedback, setFeedback] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
 
-  const activeCategory: MasterCategory | null = activeTab === 'USERS' ? null : activeTab;
+  const activeCategory: MasterCategory | null =
+    activeTab === 'USERS' || activeTab === 'OLD_CLAIMS' ? null : (activeTab as MasterCategory);
   const meta = activeCategory ? CATEGORIES.find((c) => c.id === activeCategory)! : null;
 
   const hospitalMasterNames = useMemo(
@@ -285,7 +287,11 @@ export function MasterDataView({
     let sample = '';
     let filename = '';
 
-    if (activeTab === 'USERS') {
+    if (activeTab === 'OLD_CLAIMS') {
+      filename = 'old_claims_import_template.csv';
+      headers = 'claimNumber,patientId,patientName,hospital,attendingDoctor,insuranceCompany,tpaName,diagnosis,admissionDate,estimatedClaimAmount,finalBillAmount,settledAmount,status,utrReference\n';
+      sample = 'CLM-2026-9901,UHID-44910,Rajesh Kumar,Apollo Hospital Delhi,Dr. Mehta,Star Health Insurance,Medi Assist TPA,Acute Appendicitis,2026-06-01,150000,140000,135000,SETTLEMENT_RECORDED,UTR-99882211\n';
+    } else if (activeTab === 'USERS') {
       filename = 'staff_users_import_template.csv';
       headers = 'name,email,phone,assignedHospital,role\n';
       sample = 'Dr. Sharma,sharma@hospital.com,9876543210,Apollo Hospital Delhi,coordinator\n';
@@ -340,7 +346,40 @@ export function MasterDataView({
           const vals = lines[i].split(',').map((v) => v.trim());
           if (vals.length === 0 || !vals[0]) continue;
 
-          if (activeTab === 'USERS') {
+          if (activeTab === 'OLD_CLAIMS') {
+            const claimNumber = vals[0] || '';
+            const patientId = vals[1] || 'UHID-DEFAULT';
+            const patientName = vals[2] || 'Patient Name';
+            const hospital = vals[3] || 'Default Hospital';
+            const attendingDoctor = vals[4] || 'Dr. Default';
+            const insuranceCompany = vals[5] || 'Default Insurance';
+            const tpaName = vals[6] || 'Default TPA';
+            const diagnosis = vals[7] || 'General Diagnosis';
+            const admissionDate = vals[8] || new Date().toISOString().slice(0, 10);
+            const estimatedClaimAmount = parseFloat(vals[9]) || 50000;
+            const finalBillAmount = parseFloat(vals[10]) || 50000;
+            const settledAmount = parseFloat(vals[11]) || 0;
+            const status = (vals[12] ? vals[12].toUpperCase() : 'SETTLEMENT_PENDING') as any;
+            const utrReference = vals[13] || '';
+
+            await importOldClaim(currentUserId, {
+              claimNumber,
+              patientId,
+              patientName,
+              hospital,
+              attendingDoctor,
+              insuranceCompany,
+              tpaName,
+              diagnosis,
+              admissionDate,
+              estimatedClaimAmount,
+              finalBillAmount,
+              settledAmount,
+              status,
+              utrReference,
+            });
+            importedCount++;
+          } else if (activeTab === 'USERS') {
             const name = vals[0] || 'Staff Member';
             const email = vals[1] || '';
             const phone = vals[2] || '';
@@ -865,6 +904,34 @@ export function MasterDataView({
             </div>
             <div className="text-sm font-semibold">Users &amp; Hospital Access</div>
           </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setActiveTab('OLD_CLAIMS');
+              resetMasterForm();
+              setFeedback(null);
+            }}
+            className={`text-left p-4 rounded-xl border transition-colors cursor-pointer ${
+              activeTab === 'OLD_CLAIMS'
+                ? 'bg-teal-700 text-white border-teal-700'
+                : 'bg-slate-50 text-slate-900 border-slate-200 hover:bg-slate-100'
+            }`}
+          >
+            <div className="flex items-center justify-between gap-2 mb-2">
+              <Database
+                className={`w-4 h-4 ${activeTab === 'OLD_CLAIMS' ? 'text-teal-100' : 'text-teal-700'}`}
+              />
+              <span
+                className={`font-mono text-xs font-semibold tabular-nums ${
+                  activeTab === 'OLD_CLAIMS' ? 'text-teal-100' : 'text-slate-600'
+                }`}
+              >
+                Bulk Loader
+              </span>
+            </div>
+            <div className="text-sm font-semibold">Old Claims Bulk Import</div>
+          </button>
         </div>
       </div>
 
@@ -880,7 +947,64 @@ export function MasterDataView({
         </div>
       )}
 
-      {activeTab === 'USERS' ? (
+      {activeTab === 'OLD_CLAIMS' ? (
+        <div className="bg-white border border-slate-200 rounded-xl p-6 space-y-6">
+          <div>
+            <h2 className="text-base font-bold text-slate-900">Historical / Old Claims Bulk Loader</h2>
+            <p className="text-xs text-slate-500 mt-1">
+              Import past claims in bulk by uploading a CSV file. Each row will be created as a claim record with specified status, bill amount, and settlement details.
+            </p>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div className="p-5 bg-slate-50 border border-slate-200 rounded-xl space-y-3">
+              <h3 className="text-xs font-bold text-slate-800 uppercase tracking-wider">Step 1: Download Template</h3>
+              <p className="text-xs text-slate-600">
+                Download the CSV template containing required columns (claimNumber, patientId, patientName, hospital, attendingDoctor, insuranceCompany, tpaName, diagnosis, admissionDate, estimatedClaimAmount, finalBillAmount, settledAmount, status, utrReference).
+              </p>
+              <button
+                type="button"
+                onClick={downloadTemplate}
+                className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-lg shadow-sm cursor-pointer"
+              >
+                Download Old Claims CSV Template
+              </button>
+            </div>
+
+            <div className="p-5 bg-slate-50 border border-slate-200 rounded-xl space-y-3">
+              <h3 className="text-xs font-bold text-slate-800 uppercase tracking-wider">Step 2: Upload CSV File</h3>
+              <p className="text-xs text-slate-600">
+                Select and upload your completed CSV file. The portal will automatically parse and bulk import all valid old claims into the database.
+              </p>
+              <label className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold text-white bg-teal-700 hover:bg-teal-800 rounded-lg shadow-sm cursor-pointer">
+                <span>Upload Old Claims CSV</span>
+                <input
+                  type="file"
+                  accept=".csv,.txt"
+                  onChange={handleBulkUpload}
+                  className="hidden"
+                />
+              </label>
+            </div>
+          </div>
+
+          <div className="border-t border-slate-200 pt-4">
+            <h4 className="text-xs font-semibold text-slate-800 mb-2">Supported Status Values:</h4>
+            <div className="flex flex-wrap gap-2 text-xs text-slate-600 font-mono">
+              <span className="bg-slate-100 px-2 py-1 rounded">PATIENT_ENTRY</span>
+              <span className="bg-slate-100 px-2 py-1 rounded">PRE_AUTH_PENDING</span>
+              <span className="bg-slate-100 px-2 py-1 rounded">PRE_AUTH_APPROVED</span>
+              <span className="bg-slate-100 px-2 py-1 rounded">DISCHARGE_BILLING</span>
+              <span className="bg-slate-100 px-2 py-1 rounded">FINAL_APPROVAL_APPROVED</span>
+              <span className="bg-slate-100 px-2 py-1 rounded">SETTLEMENT_PENDING</span>
+              <span className="bg-slate-100 px-2 py-1 rounded">SETTLEMENT_RECORDED</span>
+              <span className="bg-slate-100 px-2 py-1 rounded">CASHLESS_WITHDRAWN</span>
+              <span className="bg-slate-100 px-2 py-1 rounded">DENIED</span>
+              <span className="bg-slate-100 px-2 py-1 rounded">CLOSED</span>
+            </div>
+          </div>
+        </div>
+      ) : activeTab === 'USERS' ? (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
           {/* Left: Staff Assignment Form */}
           <div className="lg:col-span-5 bg-white border border-slate-200 rounded-xl p-5">

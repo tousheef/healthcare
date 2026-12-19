@@ -1913,3 +1913,128 @@ export async function seedSampleClaims(ownerId: string): Promise<void> {
     startAtPreAuth: false,
   });
 }
+
+export async function importOldClaim(
+  ownerId: string,
+  input: {
+    claimNumber: string;
+    patientId: string;
+    patientName: string;
+    hospital: string;
+    attendingDoctor: string;
+    insuranceCompany: string;
+    tpaName: string;
+    diagnosis: string;
+    admissionDate: string;
+    estimatedClaimAmount: number;
+    finalBillAmount: number;
+    settledAmount: number;
+    status: ClaimStatus;
+    utrReference: string;
+  },
+): Promise<string> {
+  const claimId = makeId('clm');
+  const claimNumber = (input.claimNumber || generateClaimNumber()).replace(/[^a-zA-Z0-9_-]/g, '');
+
+  let currentStage = 1;
+  if (input.status === 'PRE_AUTH_PENDING' || input.status === 'PRE_AUTH_QUERY') currentStage = 2;
+  else if (input.status === 'PRE_AUTH_APPROVED') currentStage = 3;
+  else if (input.status === 'DISCHARGE_BILLING') currentStage = 4;
+  else if (input.status === 'FINAL_APPROVAL_PENDING' || input.status === 'FINAL_APPROVAL_QUERY') currentStage = 5;
+  else if (input.status === 'FINAL_APPROVAL_APPROVED') currentStage = 6;
+  else if (input.status === 'DOCS_DISPATCHED_PORTAL' || input.status === 'DOCS_DISPATCHED_COURIER') currentStage = 6;
+  else if (input.status === 'SETTLEMENT_PENDING') currentStage = 7;
+  else if (input.status === 'CLOSED' || input.status === 'CASHLESS_WITHDRAWN' || input.status === 'DENIED') currentStage = 8;
+
+  const claimPayload = {
+    ownerId,
+    claimNumber,
+    currentStage,
+    status: input.status,
+    patientId: clip(input.patientId, FIELD_LIMITS.patientId),
+    patientName: clip(input.patientName, FIELD_LIMITS.patientName),
+    hospital: clip(input.hospital, FIELD_LIMITS.hospital),
+    attendingDoctor: clip(input.attendingDoctor || '', FIELD_LIMITS.patientName),
+    insuranceCompany: clip(input.insuranceCompany, FIELD_LIMITS.insuranceCompany),
+    tpaName: clip(input.tpaName, FIELD_LIMITS.tpaName),
+    diagnosis: clip(input.diagnosis, FIELD_LIMITS.diagnosis),
+    admissionDate: sanitizeDate(input.admissionDate, todayISO()),
+    preAuth: {
+      policyHolderName: clip(input.patientName, FIELD_LIMITS.policyHolderName),
+      policyNumber: 'POL-' + claimNumber,
+      memberId: clip(input.patientId, FIELD_LIMITS.memberId),
+      estimatedClaimAmount: input.estimatedClaimAmount,
+      treatmentProcedure: 'Standard Treatment',
+      requiredDocs: [],
+      notes: 'Imported via Old Claims Bulk Loader',
+      queryStatus: 'NONE' as QueryStatus,
+      queryNotes: '',
+      resubmitCount: 0,
+      approvedAmount: input.estimatedClaimAmount,
+      approvalDate: input.admissionDate,
+      approvalRef: 'REF-' + claimNumber,
+    },
+    billing: {
+      dischargeDate: input.admissionDate,
+      finalBillAmount: input.finalBillAmount,
+      pharmacyAmount: Math.round(input.finalBillAmount * 0.2),
+      investigationAmount: Math.round(input.finalBillAmount * 0.1),
+      ctMriUsgEchoAmount: 0,
+      implantAmount: 0,
+      imagingModalities: [],
+      dischargeSummaryReady: true,
+      medicalRecordsReady: true,
+      notes: 'Imported discharge billing',
+    },
+    finalApproval: {
+      queryStatus: 'NONE' as QueryStatus,
+      queryNotes: '',
+      resubmitCount: 0,
+      totalBillAmount: input.finalBillAmount,
+      discount: 0,
+      coPay: 0,
+      deductibles: 0,
+      otherDeductions: 0,
+      deductionNotes: '',
+      approvedAmount: input.finalBillAmount,
+      approvalDate: input.admissionDate,
+      approvalRef: 'FIN-' + claimNumber,
+    },
+    dispatch: {
+      mode: 'COURIER' as DispatchMode,
+      portalDocRef: '',
+      portalUploadDate: '',
+      portalQueryStatus: 'NONE' as PortalQueryStatus,
+      portalResubmitCount: 0,
+      courierPodNo: 'POD-' + claimNumber,
+      courierDate: input.admissionDate,
+      courierName: 'Courier Partner',
+      notes: 'Imported dispatch record',
+    },
+    settlement: {
+      amount: input.settledAmount,
+      tdsPercent: 10,
+      tdsAmount: Math.round(input.settledAmount * 0.1),
+      paymentDate: input.admissionDate,
+      utrReference: input.utrReference || 'UTR-' + claimNumber,
+      outstandingBalance: Math.max(0, input.finalBillAmount - input.settledAmount),
+      notes: 'Imported settlement record',
+      closedAt: input.admissionDate,
+      settlementPayments: input.settledAmount > 0 ? [{
+        id: makeId('pay'),
+        utrReference: input.utrReference || 'UTR-' + claimNumber,
+        paymentDate: input.admissionDate,
+        netAmount: input.settledAmount,
+        tdsPercent: 10,
+        tdsAmount: Math.round(input.settledAmount * 0.1),
+        notes: 'Initial settlement import',
+      }] : [],
+    },
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  };
+
+  await setDoc(doc(db, 'claims', claimId), claimPayload);
+  return claimId;
+}
+
