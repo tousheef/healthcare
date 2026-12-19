@@ -356,11 +356,11 @@ export async function ensureUserProfile(user: User): Promise<UserProfile> {
         ? 'APPROVED'
         : data.accessStatus === 'APPROVED' || data.accessStatus === 'REJECTED' || data.accessStatus === 'PENDING'
           ? data.accessStatus
-          : 'PENDING';
+          : 'APPROVED';
 
       if (!isRootAdmin && !data.accessStatus) {
         await updateDoc(userRef, {
-          accessStatus: 'PENDING',
+          accessStatus: 'APPROVED',
           updatedAt: serverTimestamp(),
         });
       }
@@ -382,7 +382,7 @@ export async function ensureUserProfile(user: User): Promise<UserProfile> {
     const email = normalizedEmail || `${user.uid}@local.invalid`;
     const assignedHospital = matchedAssignment?.assignedHospital || '';
     const role: 'coordinator' | 'admin' = isRootAdmin ? 'admin' : 'coordinator';
-    const accessStatus: UserAccessStatus = isRootAdmin ? 'APPROVED' : 'PENDING';
+    const accessStatus: UserAccessStatus = 'APPROVED';
     const permissions: UserClaimPermissions = isRootAdmin
       ? { canView: true, canUpdate: true, canDelete: true }
       : matchedAssignment?.permissions || { ...DEFAULT_USER_PERMISSIONS };
@@ -1379,7 +1379,7 @@ export async function fetchAdminUsersWithEmails(currentUserId?: string): Promise
         const rawStatus: UserAccessStatus =
           d.accessStatus === 'APPROVED' || d.accessStatus === 'REJECTED' || d.accessStatus === 'PENDING'
             ? d.accessStatus
-            : 'PENDING';
+            : 'APPROVED';
         const accessStatus: UserAccessStatus = isRootEmail ? 'APPROVED' : rawStatus;
         return {
           uid: d.uid || uDoc.id,

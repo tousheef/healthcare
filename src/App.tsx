@@ -641,17 +641,20 @@ function PortalShell() {
                     setStageFilter('ALL');
                     setMobileMenuOpen(false);
                   }}
-                  className={`w-full flex items-center justify-between gap-2 px-3 py-2.5 rounded-lg text-sm font-medium transition-colors cursor-pointer ${
+                  className={`w-full relative flex items-center justify-between gap-2 px-3 py-2.5 rounded-lg text-sm font-medium transition-colors cursor-pointer ${
                     active
-                      ? 'bg-[var(--hs-sidebar-active-bg)] text-[var(--hs-sidebar-active-text)]'
+                      ? 'bg-[var(--hs-sidebar-active-bg)] text-[var(--hs-sidebar-active-text)] shadow-xs'
                       : 'text-[var(--hs-sidebar-text)] hover:bg-[var(--hs-sidebar-hover)] hover:text-[var(--hs-sidebar-title)]'
                   }`}
                 >
+                  {active && (
+                    <span className="absolute left-0 top-1.5 bottom-1.5 w-1 bg-teal-400 rounded-r animate-pulse" />
+                  )}
                   <span className="flex items-center gap-2.5 truncate">
                     <Icon
                       className={`w-4 h-4 shrink-0 ${
                         active
-                          ? 'text-[var(--hs-sidebar-active-text)]'
+                          ? 'text-[var(--hs-sidebar-active-text)] animate-bounce'
                           : 'text-[var(--hs-sidebar-muted)]'
                       }`}
                     />

@@ -405,6 +405,36 @@ export function FinalApprovalPrintModal({
               )}
             </div>
 
+            {/* Patient Reference Box */}
+            <div className="px-6 py-4 bg-amber-50/60 border-b-2 border-dashed border-slate-400 flex flex-wrap items-center justify-between gap-4">
+              <div>
+                <div className="text-[10px] font-bold uppercase tracking-widest text-amber-900">
+                  Patient Name *
+                </div>
+                <div className="text-base font-bold text-slate-900 mt-0.5">
+                  {claim.patientName}
+                </div>
+              </div>
+              <div>
+                <div className="text-[10px] font-bold uppercase tracking-widest text-amber-900">
+                  Patient ID / UHID *
+                </div>
+                <div className="text-sm font-bold font-mono text-slate-900 mt-0.5">
+                  {claim.patientId}
+                </div>
+              </div>
+              {(claim.policyHolderName || claim.policyNumber) && (
+                <div>
+                  <div className="text-[10px] font-bold uppercase tracking-widest text-amber-900">
+                    Policy No.
+                  </div>
+                  <div className="text-xs font-mono text-slate-800 mt-0.5">
+                    {claim.policyNumber || claim.policyHolderName}
+                  </div>
+                </div>
+              )}
+            </div>
+
             {/* Sender Block */}
             <div className="p-6 bg-slate-50/40">
               <div className="text-xs font-bold uppercase tracking-widest text-slate-500 mb-2">

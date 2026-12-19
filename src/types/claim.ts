@@ -155,7 +155,7 @@ export interface ClaimDocumentRecord {
   createdAt?: Timestamp | null;
 }
 
-export type MasterCategory = 'INSURANCE' | 'TPA' | 'HOSPITAL' | 'DIAGNOSIS';
+export type MasterCategory = 'INSURANCE' | 'TPA' | 'HOSPITAL' | 'DIAGNOSIS' | 'DOCTOR';
 
 export interface MasterItem {
   id: string;

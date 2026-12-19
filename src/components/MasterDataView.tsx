@@ -90,6 +90,15 @@ const CATEGORIES: Array<{
     icon: Building2,
   },
   {
+    id: 'DOCTOR',
+    label: 'Doctor Master',
+    singular: 'Doctor',
+    roleHint: 'Used in Patient & Claim Entry (Attending Doctor / Consultant)',
+    codeLabel: 'Medical Council / Reg. No.',
+    codePlaceholder: 'e.g. MCI-77492',
+    icon: Stethoscope,
+  },
+  {
     id: 'DIAGNOSIS',
     label: 'Primary Diagnosis',
     singular: 'Primary Diagnosis',
@@ -236,6 +245,7 @@ export function MasterDataView({
       INSURANCE: 0,
       TPA: 0,
       HOSPITAL: 0,
+      DOCTOR: 0,
       DIAGNOSIS: 0,
     };
     for (const m of masters) {
@@ -243,6 +253,130 @@ export function MasterDataView({
     }
     return map;
   }, [masters]);
+
+  // Bulk Import Helper
+  function downloadTemplate() {
+    let headers = '';
+    let sample = '';
+    let filename = '';
+
+    if (activeTab === 'USERS') {
+      filename = 'staff_users_import_template.csv';
+      headers = 'name,email,phone,assignedHospital,role\n';
+      sample = 'Dr. Sharma,sharma@hospital.com,9876543210,Apollo Hospital Delhi,coordinator\n';
+    } else if (activeCategory === 'INSURANCE') {
+      filename = 'insurance_masters_import_template.csv';
+      headers = 'name,code,contactPerson,address,phone,email\n';
+      sample = 'Star Health Insurance,IRDAI-123,Claim Desk,Chennai HO,044-28288800,support@starhealth.in\n';
+    } else if (activeCategory === 'TPA') {
+      filename = 'tpa_masters_import_template.csv';
+      headers = 'name,code,contactPerson,address,phone,email\n';
+      sample = 'Medi Assist TPA,TPA-001,Support Team,Bangalore,080-69190000,info@mediassist.in\n';
+    } else if (activeCategory === 'HOSPITAL') {
+      filename = 'hospital_masters_import_template.csv';
+      headers = 'name,code,contactPerson,address,phone,email\n';
+      sample = 'Apollo Hospital,ROHINI-DEL-101,Billing Dept,New Delhi,011-26925858,billing@apollo.com\n';
+    } else if (activeCategory === 'DIAGNOSIS') {
+      filename = 'diagnosis_masters_import_template.csv';
+      headers = 'name,code,contactPerson,address,phone,email\n';
+      sample = 'Acute Appendicitis,ICD-K35,General Surgery,-,-,-\n';
+    } else {
+      return;
+    }
+
+    const blob = new Blob([headers + sample], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.setAttribute('href', url);
+    link.setAttribute('download', filename);
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+  }
+
+  async function handleBulkUpload(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    if (!file || !isAdmin) return;
+    setSaving(true);
+    setFeedback(null);
+
+    const reader = new FileReader();
+    reader.onload = async (event) => {
+      try {
+        const text = event.target?.result as string;
+        if (!text) throw new Error('Empty file uploaded.');
+        const lines = text.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+        if (lines.length < 2) throw new Error('File must contain a header row and at least one data row.');
+
+        const headers = lines[0].split(',').map((h) => h.trim().toLowerCase());
+        let importedCount = 0;
+
+        for (let i = 1; i < lines.length; i++) {
+          const vals = lines[i].split(',').map((v) => v.trim());
+          if (vals.length === 0 || !vals[0]) continue;
+
+          if (activeTab === 'USERS') {
+            const name = vals[0] || 'Staff Member';
+            const email = vals[1] || '';
+            const phone = vals[2] || '';
+            const assignedHospital = vals[3] || '';
+            const role = (vals[4] === 'admin' ? 'admin' : 'coordinator') as 'admin' | 'coordinator';
+
+            if (email) {
+              await createUserAssignment(currentUserId, {
+                name,
+                email,
+                phone,
+                assignedHospital,
+                role,
+                permissions: role === 'admin' ? { canView: true, canUpdate: true, canDelete: true } : { ...DEFAULT_USER_PERMISSIONS },
+              });
+              importedCount++;
+            }
+          } else if (activeCategory) {
+            const name = vals[0] || '';
+            const code = vals[1] || '';
+            const contactPerson = vals[2] || '';
+            const address = vals[3] || '';
+            const phone = vals[4] || '';
+            const email = vals[5] || '';
+
+            if (name) {
+              await createMasterItem(currentUserId, {
+                category: activeCategory,
+                name,
+                code,
+                contactPerson,
+                address,
+                phone,
+                email,
+                mappedInsurers: [],
+                mappedTpas: [],
+              });
+              importedCount++;
+            }
+          }
+        }
+
+        setFeedback({
+          type: 'ok',
+          text: `Successfully imported ${importedCount} records.`,
+        });
+        if (activeTab === 'USERS') {
+          await loadRegisteredUsers();
+        }
+      } catch (err) {
+        setFeedback({
+          type: 'err',
+          text: err instanceof Error ? err.message : 'Unable to parse and import file.',
+        });
+      } finally {
+        setSaving(false);
+        e.target.value = '';
+      }
+    };
+    reader.readAsText(file);
+  }
 
   function resetMasterForm() {
     setEditingMasterId(null);
@@ -605,17 +739,39 @@ export function MasterDataView({
               Manage Insurance Companies, TPAs, Hospitals (with TPA/Insurer mapping), Primary Diagnoses, and User Hospital Assignments.
             </p>
           </div>
-          {isAdmin && masters.length === 0 && (
-            <button
-              type="button"
-              disabled={seeding}
-              onClick={handleSeedDefaults}
-              className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold text-teal-800 bg-teal-50 hover:bg-teal-100 border border-teal-200 rounded-lg transition-colors cursor-pointer whitespace-nowrap shrink-0"
-            >
-              <Database className="w-3.5 h-3.5" />
-              {seeding ? 'Loading Default Masters...' : 'Load Default Indian Masters'}
-            </button>
-          )}
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            {isAdmin && (
+              <>
+                <button
+                  type="button"
+                  onClick={downloadTemplate}
+                  className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg transition-colors cursor-pointer whitespace-nowrap"
+                >
+                  Download CSV Template
+                </button>
+                <label className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-white bg-teal-700 hover:bg-teal-800 rounded-lg transition-colors cursor-pointer whitespace-nowrap">
+                  <span>Bulk Upload CSV</span>
+                  <input
+                    type="file"
+                    accept=".csv,.txt"
+                    onChange={handleBulkUpload}
+                    className="hidden"
+                  />
+                </label>
+              </>
+            )}
+            {isAdmin && masters.length === 0 && (
+              <button
+                type="button"
+                disabled={seeding}
+                onClick={handleSeedDefaults}
+                className="inline-flex items-center gap-2 px-3 py-2 text-xs font-semibold text-teal-800 bg-teal-50 hover:bg-teal-100 border border-teal-200 rounded-lg transition-colors cursor-pointer whitespace-nowrap"
+              >
+                <Database className="w-3.5 h-3.5" />
+                {seeding ? 'Loading...' : 'Load Defaults'}
+              </button>
+            )}
+          </div>
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
